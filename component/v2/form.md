@@ -6,6 +6,10 @@
 
 结合 `wd-form` 组件，可以实现对内部组件的规则校验。如果需要让表单项之间有清晰的边框线分隔，你可以直接在 `wd-form` 上开启 `border` 属性。
 
+:::tip 温馨提示
+`wd-form-item` 与 `input` 和 `textarea` 结合使用时，会自动开启 `input` 和 `textarea` 的 `compact` 属性
+:::
+
 ## 校验引擎说明
 
 表单组件默认采用接口式校验方案，你可以根据 `FormSchema` 的结构自己编写校验逻辑，详见后文的[自定义校验引擎](#自定义校验引擎)。
@@ -291,6 +295,177 @@ function handleSubmit() {
 
 :::
 
+### 禁用表单控件
+
+设置 `disabled` 后，表单内支持禁用态的表单控件会统一进入禁用状态，同时 `wd-form-item` 会继承禁用态并拦截 `click` 事件。该属性不会影响 `validate`、`reset` 等表单方法，也不会自动禁用表单外层或插槽中的普通按钮。
+
+对于 `Picker`、`Calendar`、`Cascader` 等弹层选择器，推荐通过 `wd-form-item` 的 `click` 事件作为入口；表单禁用时，该入口不会触发。
+
+::: details 禁用表单控件
+::: code-group
+
+```html [vue]
+<wd-cell-group custom-class="group" title="配置切换">
+  <wd-cell title="禁用表单控件" title-width="110px" value-align="left" center>
+    <view class="switch-wrap">
+      <wd-switch v-model="disabled" size="20" />
+      <text class="status">{{ disabled ? '已开启' : '已关闭' }}</text>
+    </view>
+  </wd-cell>
+</wd-cell-group>
+
+<wd-form :model="model" :disabled="disabled" :title-width="110" border>
+  <wd-cell-group custom-class="group" title="表单内容">
+    <wd-form-item title="用户名" prop="username">
+      <wd-input v-model="model.username" clearable placeholder="请输入用户名" />
+    </wd-form-item>
+    <wd-form-item title="活动细则" prop="content">
+      <wd-textarea v-model="model.content" clearable auto-height show-word-limit :maxlength="120" placeholder="请输入活动细则信息" />
+    </wd-form-item>
+    <wd-form-item title="发货数量" prop="count" value-align="left">
+      <wd-input-number v-model="model.count" />
+    </wd-form-item>
+    <wd-form-item title="消息通知" prop="notice" value-align="left">
+      <wd-switch v-model="model.notice" size="20" />
+    </wd-form-item>
+    <wd-form-item title="投放优先级" prop="priority">
+      <wd-radio-group v-model="model.priority" direction="horizontal">
+        <wd-radio :value="1">高</wd-radio>
+        <wd-radio :value="2">中</wd-radio>
+        <wd-radio :value="3">低</wd-radio>
+      </wd-radio-group>
+    </wd-form-item>
+    <wd-form-item title="投放标签" prop="tags">
+      <wd-checkbox-group v-model="model.tags" direction="horizontal">
+        <wd-checkbox :name="1">新品</wd-checkbox>
+        <wd-checkbox :name="2">爆款</wd-checkbox>
+        <wd-checkbox :name="3">清仓</wd-checkbox>
+      </wd-checkbox-group>
+    </wd-form-item>
+    <wd-form-item title="活动评分" prop="rate">
+      <wd-rate v-model="model.rate" allow-half clearable />
+    </wd-form-item>
+    <wd-form-item title="预算强度" prop="budget">
+      <wd-slider v-model="model.budget" show-extreme-value />
+    </wd-form-item>
+  </wd-cell-group>
+</wd-form>
+```
+
+```typescript [typescript]
+<script lang="ts" setup>
+import { reactive, ref } from 'vue'
+
+const disabled = ref(true)
+
+const model = reactive({
+  username: 'wot-ui',
+  content: '',
+  count: 2,
+  notice: true,
+  priority: 2,
+  tags: [1, 2],
+  rate: 3.5,
+  budget: 60
+})
+</script>
+```
+
+```css [css]
+:deep(.group) {
+  &:not(:first-child) {
+    margin-top: 12px;
+  }
+}
+
+.switch-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.status {
+  display: inline-block;
+  margin-left: 12px;
+  color: var(--wot-cell-value-color, #666);
+  font-size: var(--wot-cell-value-font-size, 14px);
+  vertical-align: middle;
+}
+```
+
+:::
+
+### 隐藏字段校验
+
+当表单项通过 `v-if` 隐藏时，对应的 `wd-form-item` 会被卸载。表单校验会根据当前已挂载的 `wd-form-item` 过滤校验结果，因此隐藏字段即使仍然存在于 `schema` 中，也不会影响 `validate()` 返回的 `valid` 和 `errors`。
+
+如果字段重新显示，它会重新参与表单校验。对于仅使用样式隐藏但组件仍然挂载的表单项，校验行为不会被跳过。
+
+::: details 隐藏字段校验
+::: code-group
+
+```html [vue]
+<wd-form ref="form" :model="model" :schema="schema" :title-width="110">
+  <wd-form-item title="显示隐藏字段" value-align="left">
+    <wd-switch v-model="showHiddenField" size="20" />
+  </wd-form-item>
+  <wd-form-item title="可见字段" prop="visibleValue">
+    <wd-input v-model="model.visibleValue" placeholder="请输入可见字段" />
+  </wd-form-item>
+  <wd-form-item v-if="showHiddenField" title="隐藏字段" prop="hiddenValue">
+    <wd-input v-model="model.hiddenValue" placeholder="请输入隐藏字段" />
+  </wd-form-item>
+  <view class="footer">
+    <wd-button type="primary" size="large" @click="handleSubmit" block>提交</wd-button>
+  </view>
+</wd-form>
+```
+
+```typescript [typescript]
+<script lang="ts" setup>
+import { reactive, ref } from 'vue'
+import { z } from 'zod'
+import { useToast, zodAdapter } from '@/uni_modules/wot-ui'
+import type { FormInstance } from '@/uni_modules/wot-ui/components/wd-form/types'
+
+const { success: showSuccess } = useToast()
+const form = ref<FormInstance>()
+const showHiddenField = ref(false)
+
+const model = reactive<{
+  visibleValue: string
+  hiddenValue: string
+}>({
+  visibleValue: 'wot-ui',
+  hiddenValue: ''
+})
+
+const schema = zodAdapter(
+  z.object({
+    visibleValue: z.string().min(1, '请输入可见字段'),
+    hiddenValue: z.string().min(1, '请输入隐藏字段')
+  })
+)
+
+function handleSubmit() {
+  form.value?.validate().then(({ valid }) => {
+    if (valid) {
+      showSuccess({
+        msg: '校验通过'
+      })
+    }
+  })
+}
+</script>
+```
+
+```css [css]
+.footer {
+  padding: 16px;
+}
+```
+
+:::
+
 ### 动态表单
 
 表单项动态增减。
@@ -299,28 +474,19 @@ function handleSubmit() {
 ::: code-group
 
 ```html [vue]
-<wd-form ref="form" :model="model">
+<wd-form ref="form" :model="model" :schema="schema">
   <wd-cell-group border>
-    <wd-input
-      label="用户名"
-      label-width="100px"
-      prop="name"
-      clearable
-      v-model="model.name"
-      placeholder="请输入用户名"
-      :rules="[{ required: true, message: '请填写用户名' }]"
-    />
-    <wd-input
+    <wd-form-item title="用户名" prop="name">
+      <wd-input clearable v-model="model.name" placeholder="请输入用户名" />
+    </wd-form-item>
+    <wd-form-item
       v-for="(item, index) in model.phoneNumbers"
       :key="item.key"
-      :label="'玛卡巴卡单号' + index"
+      :title="'玛卡巴卡单号' + index"
       :prop="'phoneNumbers.' + index + '.value'"
-      label-width="100px"
-      clearable
-      v-model="item.value"
-      placeholder="玛卡巴卡单号"
-      :rules="[{ required: true, message: '请填写玛卡巴卡单号' + index }]"
-    />
+    >
+      <wd-input clearable v-model="item.value" placeholder="请输入玛卡巴卡单号" />
+    </wd-form-item>
 
     <wd-cell title-width="0px">
       <view class="footer">
@@ -336,8 +502,9 @@ function handleSubmit() {
 
 ```typescript [typescript]
 <script lang="ts" setup>
-import { useToast } from '@/uni_modules/wot-ui'
+import { useToast, zodAdapter } from '@/uni_modules/wot-ui'
 import { reactive, ref } from 'vue'
+import { z } from 'zod'
 
 interface PhoneItem {
   key: number
@@ -356,6 +523,17 @@ const model = reactive<{
     }
   ]
 })
+
+const schema = zodAdapter(
+  z.object({
+    name: z.string().min(1, '请填写用户名'),
+    phoneNumbers: z.array(
+      z.object({
+        value: z.string().min(1, '请填写玛卡巴卡单号')
+      })
+    )
+  })
+)
 
 const { success: showSuccess } = useToast()
 const form = ref()
@@ -655,27 +833,14 @@ function handleSubmit() {
 ::: code-group
 
 ```html [vue]
-<wd-form ref="form" :model="model" errorType="toast">
+<wd-form ref="form" :model="model" :schema="schema" error-type="toast" :title-width="100">
   <wd-cell-group border>
-    <wd-input
-      label="用户名"
-      label-width="100px"
-      prop="value1"
-      clearable
-      v-model="model.value1"
-      placeholder="请输入用户名"
-      :rules="[{ required: true, message: '请填写用户名' }]"
-    />
-    <wd-input
-      label="密码"
-      label-width="100px"
-      prop="value2"
-      show-password
-      clearable
-      v-model="model.value2"
-      placeholder="请输入密码"
-      :rules="[{ required: true, message: '请填写密码' }]"
-    />
+    <wd-form-item title="用户名" prop="value1">
+      <wd-input clearable v-model="model.value1" placeholder="请输入用户名" />
+    </wd-form-item>
+    <wd-form-item title="密码" prop="value2">
+      <wd-input show-password clearable v-model="model.value2" placeholder="请输入密码" />
+    </wd-form-item>
   </wd-cell-group>
   <view class="footer">
     <wd-button type="primary" size="large" @click="handleSubmit" block>提交</wd-button>
@@ -686,9 +851,10 @@ function handleSubmit() {
 
 ```typescript [typescript]
 <script lang="ts" setup>
-import { useToast } from '@/uni_modules/wot-ui'
+import { useToast, zodAdapter } from '@/uni_modules/wot-ui'
 import type { FormInstance } from '@/uni_modules/wot-ui/components/wd-form/types'
 import { reactive, ref } from 'vue'
+import { z } from 'zod'
 
 const { success: showSuccess } = useToast()
 const model = reactive<{
@@ -698,6 +864,13 @@ const model = reactive<{
   value1: '',
   value2: ''
 })
+
+const schema = zodAdapter(
+  z.object({
+    value1: z.string().min(1, '请填写用户名'),
+    value2: z.string().min(6, '密码至少为6位')
+  })
+)
 
 const form = ref<FormInstance>()
 
@@ -1275,6 +1448,7 @@ function handleIconClick() {
 | validate-trigger | 校验触发时机，可选值为 `change`、`blur`、`submit` | `string \| string[]` | `submit` |
 | reset-on-change | 表单数据变化时是否重置表单提示信息（设置为 `false` 时需要开发者单独对变更项进行校验） | `boolean` | `true` |
 | error-type | 校验错误提示方式，可选值为 `toast`、`message`、`none` | `string` | `message` |
+| disabled | 是否禁用表单内支持禁用态的表单控件，并禁用表单项点击入口 | `boolean` | `false` |
 | border | 是否展示边框线 | `boolean` | `false` |
 | center | 是否使内容垂直居中 | `boolean` | `false` |
 | size | 单元格大小，可选值为 `large` | `string` | - |
@@ -1306,11 +1480,22 @@ function handleIconClick() {
 | prefix-icon | 前置图标类名 | `string` | - |
 | icon-size | 图标大小 | `string \| number` | - |
 | icon-prefix | 类名前缀，用于使用自定义图标 | `string` | - |
+| css-icon | CSS 图标，用法参考 Icon 组件 | `boolean \| string` | `false` |
 | label | 描述信息 | `string` | - |
 | clickable | 是否开启点击反馈 | `boolean` | `false` |
 | is-link | 是否展示右侧箭头并开启点击反馈 | `boolean` | `false` |
+| disabled | 是否禁用表单项，优先使用自身配置，未设置时继承 Form；禁用时不触发 `click` 事件 | `boolean` | - |
+| size | 单元格大小，可选值为 `large`，优先使用自身配置，未设置时继承 Form | `string` | - |
+| border | 是否展示边框线，优先使用自身配置，未设置时继承 Form | `boolean` | - |
+| title-width | 左侧标题宽度，优先使用自身配置，未设置时继承 Form | `string \| number` | `98px` |
+| center | 是否使内容垂直居中，优先使用自身配置，未设置时继承 Form | `boolean` | - |
 | required | 是否必填 | `boolean` | - |
 | validate-trigger | 校验触发时机，可选值为 `change`、`blur`、`submit` | `string \| string[]` | - |
+| layout | 单元格布局方式，可选值为 `horizontal`、`vertical`，优先使用自身配置，未设置时继承 Form | `string` | `horizontal` |
+| value-align | 右侧内容对齐方式，可选值为 `left`、`right`、`center`，优先使用自身配置，未设置时继承 Form | `string` | `left` |
+| ellipsis | 是否超出隐藏显示省略号，优先使用自身配置，未设置时继承 Form | `boolean` | - |
+| asterisk-position | 必填星号位置，可选值为 `start`、`end`，优先使用自身配置，未设置时继承 Form | `string` | `start` |
+| hide-asterisk | 是否隐藏必填星号，优先使用自身配置，未设置时继承 Form | `boolean` | - |
 
 ### FormSchema 数据结构
 
