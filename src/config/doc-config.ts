@@ -1,6 +1,7 @@
 export const DOC_BASE_URLS: Record<string, string> = {
   v1: 'https://wot-design-uni.cn/component/',
   v2: 'https://v2.wot-ui.cn/component/',
+  vx: 'https://wot-ui.cn/x/component/',
 };
 
 export function getDocumentationBaseUrl(version: string): string {

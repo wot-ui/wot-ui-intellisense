@@ -1,10 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { ComponentCacheManager } from '../cache/cache-manager';
+import { CACHE_SCHEMA_VERSION, ComponentCacheManager } from '../cache/cache-manager';
 import { MarkdownParser } from '../parsers/MarkdownParser';
 import { COMPONENT_MAP as V1_COMPONENT_MAP, packageVersion as v1PackageVersion } from '../../version_comp_map/v1';
 import { COMPONENT_MAP as V2_COMPONENT_MAP, packageVersion as v2PackageVersion } from '../../version_comp_map/v2';
+import { COMPONENT_MAP as VX_COMPONENT_MAP, packageVersion as vxPackageVersion } from '../../version_comp_map/vx';
 
 
 /**
@@ -23,20 +24,27 @@ export class CacheInitializer {
   /**
    * 初始化指定版本的缓存
    */
-  async initialize(version: 'v1' | 'v2'): Promise<void> {
-    // 缓存已存在，跳过
-    if (!this.cacheManager.isVersionCacheEmpty(version)) {
-      console.log(`[CacheInitializer] ${version} 缓存已存在，跳过初始化`);
+  async initialize(
+    version: 'v1' | 'v2' | 'vx',
+    onProgress?: (done: number, total: number) => void
+  ): Promise<void> {
+    const componentMap = version === 'v2' ? V2_COMPONENT_MAP : version === 'vx' ? VX_COMPONENT_MAP : V1_COMPONENT_MAP;
+    const packageVersion = version === 'v2' ? v2PackageVersion : version === 'vx' ? vxPackageVersion : v1PackageVersion;
+
+    // 缓存存在且 packageVersion 一致、上次构建完整，才跳过；否则重建
+    if (!this.cacheManager.needsRebuild(version, packageVersion)) {
+      console.log(`[CacheInitializer] ${version} 缓存已是最新（${packageVersion}），跳过初始化`);
       return;
     }
 
-    console.log(`[CacheInitializer] 开始初始化 ${version} 缓存...`);
-    
-    const componentMap = version === 'v2' ? V2_COMPONENT_MAP : V1_COMPONENT_MAP;
-    const packageVersion = version === 'v2' ? v2PackageVersion : v1PackageVersion;
-    const parser = new MarkdownParser(version);
+    console.log(`[CacheInitializer] 开始初始化 ${version} 缓存（${packageVersion}）...`);
+    this.cacheManager.clearVersionCache(version);
 
-    for (const config of componentMap) {
+    const parser = new MarkdownParser(version);
+    let savedCount = 0;
+
+    for (let index = 0; index < componentMap.length; index++) {
+      const config = componentMap[index];
       try {
         const tagName = config.tag.replace(/^wd-/, '');
         const parseName = config.docSource || tagName;
@@ -44,24 +52,41 @@ export class CacheInitializer {
         const mdFilePath = this.getMarkdownFilePath(parseName, version);
         if (!fs.existsSync(mdFilePath)) {
           console.warn(`[CacheInitializer] MD 文件不存在: ${parseName}.md`);
-          continue;
-        }
+        } else {
+          const mdContent = await fs.promises.readFile(mdFilePath, 'utf-8');
 
-        const mdContent = await fs.promises.readFile(mdFilePath, 'utf-8');
-        
-        // 使用统一的解析器
-        const componentData = parser.parseComponent(mdContent, tagName, packageVersion, config.docSource);
-        
-        if (componentData) {
-          await this.cacheManager.saveComponentData(version, tagName, componentData);
-          console.log(`[CacheInitializer] 已缓存: ${tagName}`);
+          // 使用统一的解析器
+          const componentData = parser.parseComponent(
+            mdContent,
+            tagName,
+            packageVersion,
+            config.docSource,
+            config.headingAliases
+          );
+
+          if (componentData) {
+            await this.cacheManager.saveComponentData(version, tagName, componentData);
+            savedCount++;
+            console.log(`[CacheInitializer] 已缓存: ${tagName}`);
+          }
         }
       } catch (error) {
         console.error(`[CacheInitializer] 解析失败: ${config.tag}`, error);
       }
+      onProgress?.(index + 1, componentMap.length);
     }
 
-    console.log(`[CacheInitializer] ${version} 缓存初始化完成`);
+    // 只有全部解析成功才标记 complete，否则下次启动会重试
+    this.cacheManager.saveVersionMeta(version, {
+      version,
+      packageVersion,
+      schemaVersion: CACHE_SCHEMA_VERSION,
+      builtAt: Date.now(),
+      componentCount: savedCount,
+      complete: savedCount === componentMap.length
+    });
+
+    console.log(`[CacheInitializer] ${version} 缓存初始化完成: ${savedCount}/${componentMap.length}`);
   }
 
   /**

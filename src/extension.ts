@@ -1,33 +1,255 @@
-
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { registerAll } from './providers/index';
 import { WotUIVersionDetector } from './services/detector/version-detector';
 import { ComponentCacheManager } from './services/cache/cache-manager';
 import { CacheInitializer } from './services/cache/cache-initializer';
+import { ExtensionState } from './services/state';
+import { WotUIStatusBar } from './services/status-bar';
+import { WotUIDiagnosticProvider } from './providers/diagnostics';
+
+const CONFIG_SECTION = 'wot-ui-intellisense';
+const PACKAGE_JSON_GLOB = '**/package.json';
+const RESYNC_DEBOUNCE_MS = 400;
+
+function readEnabled(): boolean {
+  return vscode.workspace.getConfiguration(CONFIG_SECTION).get<boolean>('enable', true) ?? true;
+}
 
 export async function activate(context: vscode.ExtensionContext) {
   console.log('🚀 Wot UI IntelliSense 插件已激活!');
-  
-  // 1. 初始化缓存管理器
+
+  const state = ExtensionState.getInstance();
+  state.setEnabled(readEnabled());
+
   const cacheManager = ComponentCacheManager.getInstance(context);
-  
-  // 2. 检测版本
   const versionDetector = WotUIVersionDetector.getInstance();
-  const currentVersion = await versionDetector.getCurrentVersion();
-  console.log(`📦 检测到 Wot UI 版本: ${currentVersion}`);
-  
-  // 3. 初始化缓存（如果为空）
   const initializer = new CacheInitializer(context);
-  await initializer.initialize(currentVersion as 'v1' | 'v2');
-  
-  // 4. 注册提供者
+  const statusBar = new WotUIStatusBar();
+  context.subscriptions.push(statusBar);
+
+  let syncing: Promise<void> | null = null;
+
+  /**
+   * 检测版本并确保缓存就绪。
+   * - retry=true（激活/手动刷新）：带重试检测并展示「检测中」，避免刚启动误判成 v1
+   * - retry=false（watch 后台重检测）：单次快速检测；识别不到且已有版本时保留当前版本，避免误降级/闪烁
+   */
+  const sync = (forceRebuild = false, retry = true): Promise<void> => {
+    if (syncing) { return syncing; }
+
+    syncing = (async () => {
+      // 仅激活 / 手动刷新时展示阻塞式「检测中」；后台 watch 重检测静默进行，避免闪烁
+      if (retry) {
+        state.setDetecting(true);
+        statusBar.setDetecting();
+      }
+      try {
+        versionDetector.clearCache();
+        // 首次进入且工作区完全没有 Wot 依赖引用时，快速静默退出：
+        // 支持 ts/js 激活后，任意前端项目都会触发激活，这里避免无谓的 5 次重试 + 兜底缓存。
+        if (!state.getActiveVersion() && !versionDetector.hasAnyWotReference()) {
+          statusBar.setUnknown();
+          return;
+        }
+        let info = retry
+          ? await versionDetector.detectWithRetry(5, 300)
+          : await versionDetector.detectWithRetry(1, 0);
+        let usedFallback = false;
+        if (!info) {
+          // 后台检测（如保存了无关 package.json）识别不到时，保留当前版本，避免误降级/闪烁
+          if (!retry && state.getActiveVersion()) {
+            return;
+          }
+          info = versionDetector.getFallbackInfo();
+          usedFallback = true;
+          console.warn('[wot-ui-intellisense] 未识别到 Wot UI 依赖，暂用 v1 兜底');
+        }
+
+        const versionChanged = state.getActiveVersion() !== info.version;
+
+        if (forceRebuild) {
+          cacheManager.clearVersionCache(info.version);
+        }
+        await initializer.initialize(
+          info.version,
+          retry ? (done, total) => statusBar.setProgress(done, total) : undefined
+        );
+
+        state.setActiveVersion(info.version);
+        if (usedFallback) {
+          // 非 Wot 项目 / 未识别依赖：静默隐藏状态栏，避免常驻黄色“未识别依赖”。
+          // 仍用兜底版本建立缓存，后续若出现 wd-* 标签，hover/补全依旧可用。
+          statusBar.setUnknown();
+        } else if (retry || versionChanged) {
+          statusBar.setReady(info.version, info.packageVersion);
+        }
+        console.log(`✅ Wot UI 就绪: ${info.version}${info.packageVersion ? ` ${info.packageVersion}` : ''}`);
+      } catch (error) {
+        console.error('[wot-ui-intellisense] 检测/初始化失败:', error);
+        statusBar.setError(String(error));
+      } finally {
+        state.setDetecting(false);
+        syncing = null;
+      }
+    })();
+
+    return syncing;
+  };
+
+  /**
+   * 按「当前文件 → 向上」解析版本（monorepo 支持）：让当前编辑文件所属子包决定版本。
+   * 解析结果按目录缓存，开销极小；只在支持的语言上生效。
+   */
+  let applyingVersion = false;
+  const applyVersionForDocument = async (document?: vscode.TextDocument) => {
+    if (!document || state.isDetecting() || applyingVersion) {
+      return;
+    }
+    if (!['vue', 'html', 'uvue', 'typescript', 'javascript'].includes(document.languageId)) {
+      return;
+    }
+    const fsPath = document.uri?.fsPath;
+    if (!fsPath) {
+      return;
+    }
+    const info = versionDetector.resolveVersionForPath(fsPath);
+    if (!info) {
+      return;
+    }
+    applyingVersion = true;
+    try {
+      const changed = state.getActiveVersion() !== info.version;
+      state.setActiveVersion(info.version);
+      await initializer.initialize(info.version);
+      if (changed) {
+        statusBar.setReady(info.version, info.packageVersion);
+      }
+    } catch (error) {
+      console.error('[wot-ui-intellisense] 按文件解析版本失败:', error);
+    } finally {
+      applyingVersion = false;
+    }
+  };
+
+  // 命令：开关 & 刷新缓存
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.toggleIntellisense', async () => {
+      const enabled = !state.isEnabled();
+      state.setEnabled(enabled);
+      await vscode.workspace
+        .getConfiguration(CONFIG_SECTION)
+        .update('enable', enabled, vscode.ConfigurationTarget.Global);
+      vscode.window.showInformationMessage(`Wot UI IntelliSense 已${enabled ? '启用' : '停用'}`);
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.refreshComponents', async () => {
+      await sync(true);
+      vscode.window.showInformationMessage('Wot UI IntelliSense: 组件缓存已刷新');
+    })
+  );
+
+  // 打开组件文档（hover 里「查看详情文档」按钮触发）
+  context.subscriptions.push(
+    vscode.commands.registerCommand(
+      'wot-ui-intellisense.showComponentDoc',
+      async (arg1?: unknown, arg2?: unknown) => {
+        let version: string | undefined;
+        let docFile: string | undefined;
+        if (Array.isArray(arg1)) {
+          version = String((arg1 as unknown[])[0] ?? '');
+          docFile = String((arg1 as unknown[])[1] ?? '');
+        } else if (typeof arg1 === 'string') {
+          version = arg1;
+          docFile = typeof arg2 === 'string' ? arg2 : undefined;
+        } else if (arg1 && typeof arg1 === 'object') {
+          const obj = arg1 as { version?: string; docFile?: string };
+          version = obj.version;
+          docFile = obj.docFile;
+        }
+        if (!version || !docFile) {
+          return;
+        }
+
+        const filePath = path.join(
+          context.extensionPath,
+          'component',
+          version,
+          `${docFile}.md`
+        );
+        if (!fs.existsSync(filePath)) {
+          vscode.window.showErrorMessage(`未找到文档：${version}/${docFile}.md`);
+          return;
+        }
+        const uri = vscode.Uri.file(filePath);
+        try {
+          await vscode.commands.executeCommand('markdown.showPreviewToSide', uri);
+        } catch {
+          await vscode.commands.executeCommand('vscode.open', uri);
+        }
+      }
+    )
+  );
+
+  // 配置变化
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(`${CONFIG_SECTION}.enable`)) {
+        state.setEnabled(readEnabled());
+      }
+    })
+  );
+
+  // package.json / 工作区变化时重新检测（依赖安装、切换项目、版本变化）
+  let resyncTimer: NodeJS.Timeout | undefined;
+  const scheduleResync = () => {
+    if (resyncTimer) { clearTimeout(resyncTimer); }
+    resyncTimer = setTimeout(() => {
+      versionDetector.clearResolutionCache();
+      void sync(false, false).then(() =>
+        applyVersionForDocument(vscode.window.activeTextEditor?.document)
+      );
+    }, RESYNC_DEBOUNCE_MS);
+  };
+
+  const packageWatcher = vscode.workspace.createFileSystemWatcher(PACKAGE_JSON_GLOB);
+  packageWatcher.onDidChange(scheduleResync);
+  packageWatcher.onDidCreate(scheduleResync);
+  packageWatcher.onDidDelete(scheduleResync);
+  context.subscriptions.push(packageWatcher);
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(scheduleResync));
+
+  // 先注册 Provider（检测期间可显示“检测中”占位），再同步版本与缓存
   try {
     await registerAll(context);
-    console.log('✅ 3. registerAll 执行成功');
+    console.log('✅ registerAll 执行成功');
   } catch (error) {
-    console.error('❌ 3. registerAll 执行失败:', error);
+    console.error('❌ registerAll 执行失败:', error);
   }
-  
+  await sync();
+
+  // 按当前活动文件解析版本（monorepo 支持）：切换 / 打开文件时，用该文件所属子包的版本
+  context.subscriptions.push(
+    vscode.window.onDidChangeActiveTextEditor((editor) => {
+      void applyVersionForDocument(editor?.document);
+    }),
+    vscode.workspace.onDidOpenTextDocument((document) => {
+      if (document === vscode.window.activeTextEditor?.document) {
+        void applyVersionForDocument(document);
+      }
+    })
+  );
+  await applyVersionForDocument(vscode.window.activeTextEditor?.document);
+
+  // 属性值诊断（默认开启）：校验 wd-* 组件静态属性值是否在文档可选值范围内
+  const diagnostics = new WotUIDiagnosticProvider(context);
+  context.subscriptions.push(diagnostics);
+  diagnostics.register(context);
+  diagnostics.validateAllOpen();
+
   console.log('✅ Wot UI IntelliSense 插件注册完成!');
 }
 
