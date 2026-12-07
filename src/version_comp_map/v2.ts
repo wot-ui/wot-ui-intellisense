@@ -5,13 +5,14 @@ export interface ComponentConfig {
   module?: string;
   triggers?: string[];
   docSource?: string; // 添加文档来源字段
+  headingAliases?: string[]; // 文档小节标题里对应该组件的其它写法（如 TableColumn / SwiperIndicator）
   isHook?: boolean; // 是否为 Hooks 函数
   hookName?: string; // Hooks 函数名（如 useToast）
 }
 
 // 文档基础URL配置
 export const DOC_BASE_URL = 'https://v2.wot-ui.cn/component/';
-export const packageVersion = '1.0.0';
+export const packageVersion = '2.5.1';
 
 // 组件映射表 - 根据 zujian.ts 的 GlobalComponents 更新
 export const COMPONENT_MAP: ComponentConfig[] = [
@@ -29,7 +30,7 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-cascader" },
   { tag: "wd-collapse", docSource: "collapse" },
   { tag: "wd-collapse-item", docSource: "collapse" },
-  { tag: "wd-config-provider" },
+  { tag: "wd-config-provider", docSource: "config-provider" },
   { tag: "wd-curtain" },
   { tag: "wd-datetime-picker" },
   { tag: "wd-datetime-picker-view" },
@@ -57,7 +58,7 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-radio", docSource: "radio" },
   { tag: "wd-radio-group", docSource: "radio" },
   { tag: "wd-rate" },
-  { tag: "wd-resize" },
+  { tag: "wd-resize", docSource: "resize" },
   { tag: "wd-row", docSource: "layout" },
   { tag: "wd-search" },
   { tag: "wd-select-picker" },
@@ -73,21 +74,23 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-tab", docSource: "tabs" },
   { tag: "wd-tabs", docSource: "tabs" },
   { tag: "wd-tag" },
-  { tag: "wd-toast" },
-  { tag: "wd-tooltip" },
+  { tag: "wd-toast", docSource: "toast" },
+  { tag: "wd-tooltip", docSource: "tooltip" },
   { tag: "wd-transition" },
   { tag: "wd-upload", docSource: "upload" },
   { tag: "wd-notify"},
-  { tag: "wd-watermark" },
+  { tag: "wd-watermark", docSource: "watermark" },
   { tag: "wd-circle" },
   { tag: "wd-swiper" },
+  { tag: "wd-swiper-nav", docSource: "swiper", headingAliases: ["SwiperNav", "SwiperIndicator"] },
   { tag: "wd-segmented" },
   { tag: "wd-tabbar", docSource: "tabbar" },
   { tag: "wd-tabbar-item", docSource: "tabbar" },
   { tag: "wd-navbar", docSource: "navbar" },
   { tag: "wd-navbar-capsule", docSource: "navbar" },
-  { tag: "wd-table" },
-  { tag: "wd-table-col", docSource: "table" },
+  { tag: "wd-table", docSource: "table" },
+  { tag: "wd-table-col", docSource: "table", headingAliases: ["TableColumn"] },
+  { tag: "wd-table-column", docSource: "table" },
   { tag: "wd-sidebar", docSource: "sidebar" },
   { tag: "wd-sidebar-item", docSource: "sidebar" },
   { tag: "wd-fab" },
@@ -98,25 +101,32 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-form", docSource: "form" },
   { tag: "wd-form-item", docSource: "form" },
   { tag: "wd-textarea" },
-  { tag: "wd-video-preview" },
-  { tag: "wd-backtop" },
+  { tag: "wd-video-preview", docSource: "video-preview" },
+  { tag: "wd-backtop", docSource: "backtop" },
   { tag: "wd-skeleton" },
   { tag: "wd-index-bar" },
+  { tag: "wd-index-anchor", docSource: "index-bar" },
   { tag: "wd-text" },
   { tag: "wd-count-to" },
   { tag: "wd-floating-panel" },
   { tag: "wd-signature" },
   { tag: "wd-root-portal" },
-  { tag: "wd-tour" },
+  { tag: "wd-tour", docSource: "tour" },
   { tag: "wd-avatar", docSource: "avatar" },
   { tag: "wd-avatar-group", docSource: "avatar" },
   { tag: "wd-image-preview" },
   { tag: "wd-slide-verify" },
+  { tag: "wd-bar-code", docSource: "bar-code" },
+  { tag: "wd-qr-code", docSource: "qr-code" },
+  { tag: "wd-rich-text" },
   // Hooks 函数配置
   { tag: "use-toast", isHook: true, hookName: "useToast", docSource: "use-toast" },
   { tag: "use-upload", isHook: true, hookName: "useUpload", docSource: "use-upload" },
   { tag: "use-notify", isHook: true, hookName: "useNotify", docSource: "use-notify" },
   { tag: "use-config-provider", isHook: true, hookName: "useConfigProvider", docSource: "use-config-provider" },
   { tag: "use-count-down", isHook: true, hookName: "useCountDown", docSource: "use-count-down" },
+  { tag: "use-dialog", isHook: true, hookName: "useDialog", docSource: "use-dialog" },
+  { tag: "use-image-preview", isHook: true, hookName: "useImagePreview", docSource: "use-image-preview" },
+  { tag: "use-video-preview", isHook: true, hookName: "useVideoPreview", docSource: "use-video-preview" },
   { tag: "use-message", isHook: true, hookName: "useMessage", docSource: "use-message" },
 ];

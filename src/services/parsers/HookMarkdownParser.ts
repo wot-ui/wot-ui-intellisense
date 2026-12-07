@@ -7,6 +7,7 @@ import {
   HookNamedSchema,
   HookOptionData,
 } from '../../types/component';
+import { extractSummary } from '../../utils/markdown-summary';
 
 interface HookSection {
   heading: string;
@@ -22,7 +23,7 @@ export class HookMarkdownParser {
   /**
    * 解析 hook markdown，并返回兼容现有结构的 ComponentData。
    */
-  parse(content: string, hookName: string, packageVersion: string, version: 'v1' | 'v2'): ComponentData {
+  parse(content: string, hookName: string, packageVersion: string, version: 'v1' | 'v2' | 'vx'): ComponentData {
     const sections = this.parseSections(content);
     const hookInfo = this.buildHookInfo(sections, hookName);
 
@@ -30,7 +31,7 @@ export class HookMarkdownParser {
       name: hookName,
       version,
       packageVersion,
-      documentation: content,
+      documentation: extractSummary(content),
       lastUpdated: Date.now(),
       hookInfo,
     };

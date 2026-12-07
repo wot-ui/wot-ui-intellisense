@@ -17,7 +17,8 @@ export const TableMappings = {
 
   // Events 表格（组件事件）
   events: {
-    name: ['事件名称', 'name', 'event'],
+    // 文档里表头不统一：事件名称 / 事件名 / 方法名 都会出现
+    name: ['事件名称', '事件名', '方法名', 'name', 'event'],
     description: ['说明', '描述', 'description'],
     parameters: ['参数', '回调参数'],
     version: ['最低版本', '版本', 'version']
@@ -25,7 +26,7 @@ export const TableMappings = {
 
   // Slots 表格（组件插槽）
   slots: {
-    name: ['名称', '插槽名', 'name'],
+    name: ['名称', '插槽名', '插槽名称', 'name'],
     description: ['说明', '描述', 'description'],
     version: ['最低版本', '版本', 'version']
   },
@@ -58,7 +59,8 @@ export const TableMappings = {
 
   // 数据结构表格
   dataStructure: {
-    name: ['字段名', '名称', 'name', '键名'],
+    // 数据结构表的首列表头也不统一：键名 / 字段 / 属性 / 参数
+    name: ['字段名', '名称', 'name', '键名', '字段', '属性', '参数'],
     type: ['类型', 'type'],
     description: ['说明', '描述', 'description'],
     version: ['最低版本', '版本', 'version']

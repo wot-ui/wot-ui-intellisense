@@ -3,6 +3,7 @@ import { ComponentCacheManager } from '../services/cache/cache-manager';
 import { WotUIVersionDetector } from '../services/detector/version-detector';
 import { HoverBuilder } from '../utils/hover-builder';
 import { getDocumentationUrl } from '../config/doc-config';
+import { ExtensionState } from '../services/state';
 import { ComponentData, HookMethodData, HookNamedSchema, HookOptionData } from '../types/component';
 
 interface HookVariableInfo {
@@ -19,17 +20,29 @@ interface DestructuredMemberInfo {
 export class HookHoverProvider {
     private cacheManager: ComponentCacheManager;
     private versionDetector: WotUIVersionDetector;
+    private extensionUri: vscode.Uri;
 
     private hookVariableMap: Map<string, HookVariableInfo> = new Map();
     private destructuredMap: Map<string, DestructuredMemberInfo> = new Map();
     private importedHooks: Map<string, string> = new Map();
+    /** 基于 document.uri + document.version 的解析结果缓存键，避免每次 hover/补全都全文扫描 */
+    private analyzedKey?: string;
 
     constructor(context: vscode.ExtensionContext) {
         this.cacheManager = ComponentCacheManager.getInstance(context);
         this.versionDetector = WotUIVersionDetector.getInstance();
+        this.extensionUri = context.extensionUri;
     }
 
     public async analyzeHookVariables(document: vscode.TextDocument) {
+        const docVersion = (document as unknown as { version?: number }).version;
+        const docUri = (document as unknown as { uri?: { toString(): string } }).uri?.toString?.();
+        const nextKey = typeof docVersion === 'number' && docUri ? `${docUri}:${docVersion}` : undefined;
+        if (nextKey && nextKey === this.analyzedKey) {
+            return;
+        }
+        this.analyzedKey = nextKey;
+
         const text = document.getText();
 
         this.hookVariableMap.clear();
@@ -55,7 +68,7 @@ export class HookHoverProvider {
             }
         }
 
-        const directRegex = /(?:const|let|var)\s+(\w+)\s*=\s*(use\w+)\s*\(/g;
+        const directRegex = /(?:const|let|var)\s+(\w+)\s*=\s*(\w+)\s*\(/g;
         while ((match = directRegex.exec(text)) !== null) {
             const varName = match[1];
             const hookName = match[2];
@@ -68,7 +81,7 @@ export class HookHoverProvider {
             });
         }
 
-        const destructureRegex = /(?:const|let|var)\s*\{\s*([^}]+)\s*\}\s*=\s*(use\w+)\s*\(/g;
+        const destructureRegex = /(?:const|let|var)\s*\{\s*([^}]+)\s*\}\s*=\s*(\w+)\s*\(/g;
         while ((match = destructureRegex.exec(text)) !== null) {
             const members = match[1].split(',').map((item) => item.trim());
             const hookName = match[2];
@@ -160,29 +173,29 @@ export class HookHoverProvider {
 
     public async createHookHover(hookName: string): Promise<vscode.Hover | null> {
         const hookData = await this.getHookData(hookName);
-        const version = await this.versionDetector.getCurrentVersion();
+        const version = await this.currentVersion();
 
         if (!hookData?.hookInfo) return null;
 
-        const builder = new HoverBuilder(hookName, version);
-        builder.addComponentTitle();
+        const builder = new HoverBuilder(hookName, version, this.extensionUri);
+        builder.addComponentTitle('组合式函数');
         builder.addText(hookData.documentation || '暂无文档');
 
-        builder.addDocumentationLink(getDocumentationUrl(this.toKebabName(hookName), version));
+        builder.addDocLinks(this.toKebabName(hookName), getDocumentationUrl(this.toKebabName(hookName), version));
         return builder.build();
     }
 
     public async createHookMethodHover(hookName: string, methodName: string): Promise<vscode.Hover | null> {
         const hookData = await this.getHookData(hookName);
-        const version = await this.versionDetector.getCurrentVersion();
+        const version = await this.currentVersion();
 
         if (!hookData?.hookInfo) return null;
 
         const method = hookData.hookInfo.methods.find((item) => item.name === methodName);
         if (!method) return null;
 
-        const builder = new HoverBuilder(hookName, version);
-        builder.addComponentTitle();
+        const builder = new HoverBuilder(hookName, version, this.extensionUri);
+        builder.addComponentTitle('组合式函数');
         builder.addTypeTitle('Method');
         builder.addText(`**${method.name}**`);
         builder.addText(method.description || 'No description');
@@ -200,18 +213,18 @@ export class HookHoverProvider {
         this.addMethodSchemaSummary(builder, hookData, method);
         this.addMethodExampleSummary(builder, hookData, method.name);
 
-        builder.addDocumentationLink(getDocumentationUrl(this.toKebabName(hookName), version));
+        builder.addDocLinks(this.toKebabName(hookName), getDocumentationUrl(this.toKebabName(hookName), version));
         return builder.build();
     }
 
     public async createHookMemberHover(hookName: string, memberName: string, memberType: string): Promise<vscode.Hover | null> {
         const hookData = await this.getHookData(hookName);
-        const version = await this.versionDetector.getCurrentVersion();
+        const version = await this.currentVersion();
 
         if (!hookData?.hookInfo) return null;
 
-        const builder = new HoverBuilder(hookName, version);
-        builder.addComponentTitle();
+        const builder = new HoverBuilder(hookName, version, this.extensionUri);
+        builder.addComponentTitle('组合式函数');
 
         if (memberType === 'method') {
             const method = hookData.hookInfo.methods.find((item) => item.name === memberName);
@@ -251,12 +264,12 @@ export class HookHoverProvider {
             }
         }
 
-        builder.addDocumentationLink(getDocumentationUrl(this.toKebabName(hookName), version));
+        builder.addDocLinks(this.toKebabName(hookName), getDocumentationUrl(this.toKebabName(hookName), version));
         return builder.build();
     }
 
     private async getHookData(hookName: string): Promise<ComponentData | null> {
-        const version = await this.versionDetector.getCurrentVersion();
+        const version = await this.currentVersion();
 
         let hookData = this.cacheManager.getComponentData(version, hookName);
         if (hookData) return hookData;
@@ -266,6 +279,13 @@ export class HookHoverProvider {
         if (hookData) return hookData;
 
         return null;
+    }
+
+    /**
+     * 优先使用当前已就绪的版本，避免检测/缓存不同步
+     */
+    private async currentVersion(): Promise<'v1' | 'v2' | 'vx'> {
+        return ExtensionState.getInstance().getActiveVersion() ?? await this.versionDetector.getCurrentVersion();
     }
 
     private addMethodSchemaSummary(builder: HoverBuilder, hookData: ComponentData, method: HookMethodData): void {

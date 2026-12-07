@@ -81,16 +81,15 @@ export class V2Adapter implements VersionAdapter {
   private extractEnumValues(desc: string): string[] {
   if (!desc) return [];
   
-  
-  // 支持多种模式
+  // 支持多种模式（注意：不能用“支持”把任意中文描述当枚举，下面会再过滤）
   const patterns = [
-    /可选值为\s*([^。；，]+)/,
-    /可选值\s*([^。；，]+)/,
-    /可选\s*([^。；，]+)/,
-    /支持\s*([^。；，]+)/,      // 支持 vertical、horizontal
-    /取值\s*([^。；，]+)/,      // 取值 vertical、horizontal
+    /可选值为\s*([^。；]+)/,
+    /可选值\s*([^。；]+)/,
+    /可选\s*([^。；]+)/,
+    /支持\s*([^。；]+)/,      // 支持 vertical、horizontal / 支持 `left`、`center`
+    /取值\s*([^。；]+)/,      // 取值 vertical、horizontal
   ];
-  
+
   let enumText = '';
   for (const pattern of patterns) {
     const match = desc.match(pattern);
@@ -99,30 +98,57 @@ export class V2Adapter implements VersionAdapter {
       break;
     }
   }
-  
+
   if (!enumText) {
-    // 没有关键词，尝试直接匹配反引号内容
-    const directMatches = desc.match(/`([^`]+)`/g);
-    if (directMatches) {
-      return directMatches.map(v => v.slice(1, -1));
-    }
-    return [];
+    // 没有关键词时，只认反引号里的内容
+    const backtickMatches = desc.match(/`([^`]+)`/g);
+    return backtickMatches ? this.normalizeEnumValues(backtickMatches.map(v => v.slice(1, -1))) : [];
   }
-  
-  // 提取反引号内的内容
+
+  // 优先取反引号内容；否则按分隔符拆分后再严格过滤
   const backtickMatches = enumText.match(/`([^`]+)`/g);
-  if (backtickMatches) {
-    return backtickMatches.map(v => v.slice(1, -1));
-  }
-  
-  // 没有反引号，按分隔符分割
-  const values = enumText
-    .split(/[、,，/|]/)
-    .map(v => v.trim())
-    .filter(v => v && v !== '-' && v !== '无');
-  
-  return values;
+  const candidates = backtickMatches
+    ? backtickMatches.map(v => v.slice(1, -1))
+    : enumText.split(/[、,，/|]/).map(v => v.trim());
+
+  return this.normalizeEnumValues(candidates);
 }
+
+  /**
+   * 归一化并过滤候选枚举值：只保留简短标识符（ascii），
+   * 过滤中文描述、类型片段、带空格/括号的句子。
+   */
+  private normalizeEnumValues(values: string[]): string[] {
+    const result: string[] = [];
+    for (const value of values) {
+      const normalized = this.normalizeEnumValue(value);
+      if (normalized && !result.includes(normalized)) {
+        result.push(normalized);
+      }
+    }
+    return result;
+  }
+
+  private normalizeEnumValue(value: string): string | null {
+    // 去掉 `xxx（说明）` 这类括号补充，只保留前面的标识符
+    const token = value.replace(/`/g, '').replace(/[（(].*$/, '').trim();
+    if (!token || token === '-' || token === '无') {
+      return null;
+    }
+    if (/[\u4e00-\u9fff]/.test(token)) {
+      return null;
+    }
+    // 过滤被误当成枚举的类型关键字
+    const typeWords = new Set([
+      'number', 'string', 'boolean', 'array', 'object', 'function', 'fn',
+      'any', 'void', 'null', 'undefined', 'symbol', 'bigint', 'promise',
+      'date', 'json', 'regexp', 'map', 'set', 'element'
+    ]);
+    if (typeWords.has(token.toLowerCase())) {
+      return null;
+    }
+    return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(token) ? token : null;
+  }
   
   private removeEnumText(desc: string): string {
     // 移除枚举值描述部分

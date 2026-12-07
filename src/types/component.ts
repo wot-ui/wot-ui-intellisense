@@ -6,9 +6,13 @@ export interface ComponentData {
   props?: PropData[];
   events?: EventData[];
   slots?: SlotData[];
+  /** 组件实例方法（如 wd-bar-code 的 exportImage），结构与 Hook 方法一致。 */
+  methods?: HookMethodData[];
   externalClasses?: ExternalClassData[];
   dataStructures?: DataStructure[];
   documentation: string;
+  /** 对应文档文件名（不含扩展名）。子组件共用父文档时指向父文档。 */
+  docFile?: string;
   lastUpdated: number;
   hookInfo?: HookInfo;
 }

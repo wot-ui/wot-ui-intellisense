@@ -2,27 +2,47 @@
 
 import * as vscode from 'vscode';
 import { Icons, FieldDisplay, FieldConfig } from '../config/display-config';
+import { displayVersion } from './version-label';
+
+/** 生成“查看详情文档”命令链接，供组件卡片与属性/事件卡片复用。 */
+export function buildShowDocCommandUri(version: string, docFile: string): string {
+  const args = encodeURIComponent(JSON.stringify([version, docFile]));
+  return `command:wot-ui-intellisense.showComponentDoc?${args}`;
+}
 
 export class HoverBuilder {
   private markdown: vscode.MarkdownString;
   private componentName: string;
   private version: string;
 
-  constructor(componentName: string, version: string) {
+  constructor(componentName: string, version: string, baseUri?: vscode.Uri) {
     this.markdown = new vscode.MarkdownString();
     this.markdown.isTrusted = true;
     this.markdown.supportHtml = true;
+    this.markdown.supportThemeIcons = true;
+    if (baseUri) {
+      // 末尾补 / 视为目录，否则 MarkdownString 会按“文件”解析相对路径
+      const dirPath = baseUri.path.endsWith('/') ? baseUri.path : `${baseUri.path}/`;
+      this.markdown.baseUri = baseUri.with({ path: dirPath });
+    }
     this.componentName = componentName;
     this.version = version;
   }
 
   /**
-   * 添加组件标题
+   * 添加卡片标题（与组件卡片统一样式：logo + WOT UI · 版本 · 类型）
+   * @param typeLabel 类型标签，默认「组件」
    */
-  addComponentTitle(): this {
+  addComponentTitle(typeLabel: string = '组件'): this {
     this.markdown.appendMarkdown(
-      `## Wot UI IntelliSense \`${this.version.toUpperCase()}\`\n`
+      `![Wot UI](public/logo-20.png) **WOT UI** · \`${displayVersion(this.version)}\` · ${typeLabel}\n\n`
     );
+    return this;
+  }
+
+  /** 追加原始 markdown（用于自定义卡片布局） */
+  append(markdown: string): this {
+    this.markdown.appendMarkdown(markdown);
     return this;
   }
 
@@ -158,6 +178,19 @@ export class HoverBuilder {
    */
   addDocumentationLink(docUrl: string): this {
     this.markdown.appendMarkdown(`\n\n[${Icons.link} 查看文档](${docUrl})`);
+    return this;
+  }
+
+  /**
+   * 添加“查看详情文档 + 在线文档”双链接（与组件卡片一致）
+   * @param docFile 本地文档文件名（不含 .md）
+   * @param docUrl 在线文档地址
+   */
+  addDocLinks(docFile: string, docUrl: string): this {
+    const docCommand = buildShowDocCommandUri(this.version, docFile);
+    this.markdown.appendMarkdown(
+      `---\n\n[▸ 查看详情文档](${docCommand})　·　[↗ 在线文档](${docUrl})`
+    );
     return this;
   }
 

@@ -12,7 +12,10 @@
   ],
   "activationEvents": [
     "onLanguage:vue",
-    "onLanguage:html"
+    "onLanguage:html",
+    "onLanguage:uvue",
+    "onLanguage:typescript",
+    "onLanguage:javascript"
   ],
   "main": "./dist/extension.js",
   "icon": "public/logo.png",
@@ -51,10 +54,34 @@
           "HTML",
           "html"
         ]
+      },
+      {
+        "id": "uvue",
+        "extensions": [
+          ".uvue"
+        ],
+        "aliases": [
+          "UVue",
+          "uvue"
+        ]
       }
     ],
     "grammars": [],
-    "configuration": {}
+    "configuration": {
+      "title": "Wot UI IntelliSense",
+      "properties": {
+        "wot-ui-intellisense.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "启用 Wot UI 组件补全与悬停提示"
+        },
+        "wot-ui-intellisense.diagnostics.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "校验 wd-* 组件属性值是否在文档可选值范围内（静态字面量）"
+        }
+      }
+    }
   },
   "capabilities": {
     "virtualWorkspaces": true,
@@ -70,6 +97,8 @@
     "package": "webpack --mode production --devtool hidden-source-map",
     "compile-tests": "tsc -p . --outDir out",
     "watch-tests": "tsc -p . -w --outDir out",
+    "test:unit": "tsc -p tsconfig.tests.json && node --test \"out-tests/tests/**/*.test.js\"",
+    "test:unit:build": "tsc -p tsconfig.tests.json",
     "pretest": "npm run compile-tests && npm run compile && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test",

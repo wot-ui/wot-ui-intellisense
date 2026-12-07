@@ -13,6 +13,13 @@ export interface ParsedHookTable {
   rows: Record<string, string>[];
 }
 
+export interface SectionParseOptions {
+  /** 文档小节标题里可能使用的其它组件名（别名），如 DropdownItem / TableColumn / SwiperIndicator */
+  extraNames?: string[];
+  /** 是否为共用文档里的子组件：子组件优先匹配自己的小节，不应回落到父组件的通用标题 */
+  subComponent?: boolean;
+}
+
 export class TableParser {
   /**
    * 解析指定标题下的表格
@@ -24,9 +31,10 @@ export class TableParser {
   static parseTable(
     content: string,
     sectionTitle: string,
-    componentName?: string
+    componentName?: string,
+    options?: SectionParseOptions
   ): ParsedTable | null {
-    const tableData = this.extractTable(content, sectionTitle, componentName);
+    const tableData = this.extractTable(content, sectionTitle, componentName, options);
     if (!tableData) return null;
 
     const { headers, rows } = tableData;
@@ -94,10 +102,12 @@ export class TableParser {
    */
   static parseDataStructureTables(content: string): { name: string; rows: Record<string, string>[] }[] {
     const result: { name: string; rows: Record<string, string>[] }[] = [];
-    const regex = /\n## (.*?数据结构)\n\n([\s\S]*?)(?=\n## |\n### |\n\[|\Z)/g;
+    // 兼容 CRLF 与 ###/## 两种标题层级，且最后一节可到文件末尾
+    const normalized = content.replace(/\r\n?/g, '\n');
+    const regex = /(?:^|\n)#{2,3}\s+(.*?数据结构)\s*\n+([\s\S]*?)(?=\n#{2,3}\s|\n\[|$)/g;
     let match;
 
-    while ((match = regex.exec(content)) !== null) {
+    while ((match = regex.exec(normalized)) !== null) {
       const structureName = match[1].trim();
       const tableContent = match[2];
       const tableData = this.parseMarkdownTable(tableContent);
@@ -122,6 +132,43 @@ export class TableParser {
   }
 
   /**
+   * 解析组件 Methods 表格（`## <Comp> Methods` / `### Methods` / `## 方法`）。
+   * 结构与 Hook Methods 一致：方法名 / 说明 / 参数 / 返回值。
+   */
+  static parseComponentMethodRows(
+    content: string,
+    componentName?: string,
+    options?: SectionParseOptions
+  ): Record<string, string>[] {
+    for (const title of ['Methods', '方法']) {
+      const index = this.findSectionIndex(content, title, componentName, options);
+      if (index === -1) { continue; }
+
+      const sectionContent = content.substring(index);
+      const headingLineBreak = sectionContent.indexOf('\n');
+      const body = headingLineBreak === -1 ? '' : sectionContent.slice(headingLineBreak + 1);
+      const nextHeading = body.search(/\n#{2,4}[ \t]/);
+      const tableContent = nextHeading === -1 ? body : body.slice(0, nextHeading);
+      const tableData = this.parseMarkdownTable(tableContent);
+      if (!tableData || tableData.rows.length === 0) { continue; }
+
+      const columnMap = this.buildColumnMapWithMapping(tableData.headers, TableMappings.hookMethods);
+      const rows = tableData.rows.map((row) => {
+        const obj: Record<string, string> = {};
+        for (const [field, idx] of columnMap.entries()) {
+          if (idx < row.length && row[idx]) {
+            obj[field] = row[idx];
+          }
+        }
+        return obj;
+      }).filter((obj) => Object.keys(obj).length > 0);
+
+      if (rows.length > 0) { return rows; }
+    }
+    return [];
+  }
+
+  /**
    * 提取表格内容
    * @param content 包含表格的文本内容
    * @param sectionTitle 表格标题
@@ -131,16 +178,18 @@ export class TableParser {
   private static extractTable(
     content: string,
     sectionTitle: string,
-    componentName?: string
+    componentName?: string,
+    options?: SectionParseOptions
   ): { headers: string[]; rows: string[][] } | null {
-    const sectionIndex = this.findSectionIndex(content, sectionTitle, componentName);
+    const sectionIndex = this.findSectionIndex(content, sectionTitle, componentName, options);
     if (sectionIndex === -1) return null;
 
     const sectionContent = content.substring(sectionIndex);
-    const nextSectionIndex = sectionContent.substring(1).search(/#{2,}/);
-    const tableContent = nextSectionIndex === -1
-      ? sectionContent
-      : sectionContent.substring(0, nextSectionIndex + 1);
+    // 跳过当前标题行，避免“## / ###”自身被当成下一个章节；再定位下一个 2~4 级标题。
+    const headingLineBreak = sectionContent.indexOf('\n');
+    const body = headingLineBreak === -1 ? '' : sectionContent.slice(headingLineBreak + 1);
+    const nextHeading = body.search(/\n#{2,4}[ \t]/);
+    const tableContent = nextHeading === -1 ? body : body.slice(0, nextHeading);
 
     return this.parseMarkdownTable(tableContent);
   }
@@ -246,53 +295,70 @@ export class TableParser {
 
   /**
    * 查找章节位置
-   * 优先级：组件名+标题 > 模糊匹配（包含组件名） > 标题
+   * 父组件：组件名+标题 > 通用标题 > 模糊匹配
+   * 子组件（共用文档）：组件名/别名+标题 > 模糊匹配 > 通用标题
+   *   —— 子组件不能用父组件的通用标题兜底，否则会把父组件属性错当成子组件属性。
    * @param content 文本内容
    * @param sectionTitle 章节标题
    * @param componentName 组件名（可选）
+   * @param options 额外组件名别名 / 是否子组件
    * @returns 章节索引，-1 表示未找到
    */
   private static findSectionIndex(
     content: string,
     sectionTitle: string,
-    componentName?: string
+    componentName?: string,
+    options?: SectionParseOptions
   ): number {
-    let sectionIndex = -1;
+    const escapedTitle = sectionTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    if (componentName) {
-      // 将组件名转换为 PascalCase：table-col → TableColumn
-      const pascal = componentName
-        .split('-')
-        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-        .join('');
+    const names = [componentName, ...(options?.extraNames ?? [])].filter(
+      (name): name is string => Boolean(name)
+    );
+    const candidates = names.map((name) => {
+      const words = name
+        .split(/[-\s]+/)
+        .filter(Boolean)
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
+      return { pascal: words.join(''), spaced: words.join(' ') };
+    });
 
-      // 1. 精确匹配组件名+标题
-      const exactRegex = new RegExp(
-        `#{2,3}\\s+${pascal}\\s+${sectionTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
-        'i'
-      );
-      sectionIndex = content.search(exactRegex);
-
-      // 2. 模糊匹配
-      if (sectionIndex === -1) {
-        const fuzzyRegex = new RegExp(
-          `#{2,3}\\s+.*?${pascal}.*?${sectionTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
-          'i'
-        );
-        sectionIndex = content.search(fuzzyRegex);
+    const matchSpecific = (): number => {
+      for (const { pascal, spaced } of candidates) {
+        let index = content.search(new RegExp(`#{2,3}\\s+${pascal}\\s+${escapedTitle}`, 'i'));
+        if (index === -1 && spaced !== pascal) {
+          index = content.search(new RegExp(`#{2,3}\\s+${spaced}\\s+${escapedTitle}`, 'i'));
+        }
+        if (index !== -1) {
+          return index;
+        }
       }
+      return -1;
+    };
+
+    const matchGeneric = (): number =>
+      content.search(new RegExp(`#{2,3}\\s+${escapedTitle}`, 'i'));
+
+    const matchFuzzy = (): number => {
+      for (const { pascal } of candidates) {
+        if (!pascal) {
+          continue;
+        }
+        const index = content.search(new RegExp(`#{2,3}\\s+.*?${pascal}.*?${escapedTitle}`, 'i'));
+        if (index !== -1) {
+          return index;
+        }
+      }
+      return -1;
+    };
+
+    if (options?.subComponent) {
+      // 子组件：先精确，再按组件名模糊（如 TableCol 命中 TableColumn），最后才考虑通用标题
+      return [matchSpecific(), matchFuzzy(), matchGeneric()].find((index) => index !== -1) ?? -1;
     }
 
-    // 3. 通用匹配（只匹配标题）
-    if (sectionIndex === -1) {
-      const generalRegex = new RegExp(
-        `#{2,3}\\s+${sectionTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,
-        'i'
-      );
-      sectionIndex = content.search(generalRegex);
-    }
-
-    return sectionIndex;
+    // 父组件 / 独立组件：先精确，再通用标题，最后模糊兜底
+    return [matchSpecific(), matchGeneric(), matchFuzzy()].find((index) => index !== -1) ?? -1;
   }
 
   /**

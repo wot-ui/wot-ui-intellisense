@@ -1,14 +1,15 @@
 import { ComponentData } from '../../types/component';
-import { TableParser } from './TableParser';
+import { SectionParseOptions, TableParser } from './TableParser';
 import { VersionAdapter, V1Adapter, V2Adapter } from '../adapters/VersionAdapter';
 import { HookMarkdownParser } from './HookMarkdownParser';
+import { extractSummary } from '../../utils/markdown-summary';
 
 export class MarkdownParser {
     private adapter: VersionAdapter;
-    private version: 'v1' | 'v2';
+    private version: 'v1' | 'v2' | 'vx';
     private hookParser: HookMarkdownParser;
 
-    constructor(version: 'v1' | 'v2') {
+    constructor(version: 'v1' | 'v2' | 'vx') {
         this.version = version;
         this.adapter = version === 'v1' ? new V1Adapter() : new V2Adapter();
         this.hookParser = new HookMarkdownParser();
@@ -21,19 +22,20 @@ export class MarkdownParser {
      * @param packageVersion 包版本
      * @returns 解析后的组件数据
      */
-    parseComponent(content: string, componentName: string, packageVersion: string, docSource?: string): ComponentData | null {
+    parseComponent(
+        content: string,
+        componentName: string,
+        packageVersion: string,
+        docSource?: string,
+        headingAliases?: string[]
+    ): ComponentData | null {
         // 判断是否是 Hook
         const isHook = componentName.startsWith('use');
 
         if (isHook) {
             return this.parseHook(content, componentName, packageVersion);
-        } else {
-            if (docSource) {
-                return this.parseNormalComponent(content, componentName, packageVersion, docSource);
-
-            }
-            return this.parseNormalComponent(content, componentName, packageVersion);
         }
+        return this.parseNormalComponent(content, componentName, packageVersion, docSource, headingAliases);
     }
 
     /**
@@ -43,24 +45,29 @@ export class MarkdownParser {
      * @param packageVersion 包版本
      * @returns 解析后的组件数据
      */
-    private parseNormalComponent(content: string, componentName: string, packageVersion: string, docSource?: string): ComponentData {
+    private parseNormalComponent(
+        content: string,
+        componentName: string,
+        packageVersion: string,
+        docSource?: string,
+        headingAliases?: string[]
+    ): ComponentData {
         let props: any[] = [];
         let events: any[] = [];
         let slots: any[] = [];
+        let methods: any[] = [];
         let externalClasses: any[] = [];
         let dataStructures: any[] = [];
-        if (docSource) {
-            props = this.parseProps(content, componentName) || [];
-            events = this.parseEvents(content, componentName) || [];
-            slots = this.parseSlots(content, componentName) || [];
-            externalClasses = this.parseExternalClasses(content, componentName) || [];
-        } else {
-            props = this.parseProps(content) || [];
-            events = this.parseEvents(content) || [];
-            slots = this.parseSlots(content) || [];
-            externalClasses = this.parseExternalClasses(content) || [];
-            dataStructures = this.parseDataStructures(content) || [];
-        }
+        // 共用文档时，除 docSource 对应的父组件外，其余都是子组件：子组件不能拿父组件通用标题兜底。
+        const subComponent = Boolean(docSource) && docSource !== componentName;
+        const options: SectionParseOptions = { extraNames: headingAliases, subComponent };
+
+        props = this.parseProps(content, componentName, options) || [];
+        events = this.parseEvents(content, componentName, options) || [];
+        slots = this.parseSlots(content, componentName, options) || [];
+        methods = this.parseComponentMethods(content, componentName, options) || [];
+        externalClasses = this.parseExternalClasses(content, componentName, options) || [];
+        dataStructures = this.parseDataStructures(content) || [];
         return {
             name: componentName,
             version: this.version,
@@ -68,9 +75,11 @@ export class MarkdownParser {
             props,
             events,
             slots: slots.length ? slots : undefined,
+            methods: methods.length ? methods : undefined,
             externalClasses: externalClasses.length ? externalClasses : undefined,
             dataStructures: dataStructures.length ? dataStructures : undefined,
-            documentation: content,
+            documentation: extractSummary(content),
+            docFile: docSource || componentName,
             lastUpdated: Date.now()
         };
     }
@@ -91,8 +100,8 @@ export class MarkdownParser {
      * @param content 包含 Props 表格的文本内容
      * @returns 解析后的 Props 表格数据
      */
-    private parseProps(content: string, componentName?: string): ComponentData['props'] {
-  const table = TableParser.parseTable(content, 'Attributes', componentName);
+    private parseProps(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['props'] {
+  const table = TableParser.parseTable(content, 'Attributes', componentName, options);
   if (!table || table.type !== 'props') return [];
 
   const result: ComponentData['props'] = [];
@@ -106,7 +115,7 @@ export class MarkdownParser {
     
     // 处理类型
     let type: 'enum' | 'boolean' | 'string' | 'number' = 'string';
-    const rawType = row.type?.toLowerCase() || 'string';
+    const rawType = (row.type || 'string').replace(/`/g, '').trim().toLowerCase() || 'string';
     
     // 获取可选值
     let values: string[] = [];
@@ -146,8 +155,8 @@ export class MarkdownParser {
      * @param content 包含 Events 表格的文本内容
      * @returns 解析后的 Events 表格数据
      */
-    private parseEvents(content: string, componentName?: string): ComponentData['events'] {
-        const table = TableParser.parseTable(content, 'Events', componentName);
+    private parseEvents(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['events'] {
+        const table = TableParser.parseTable(content, 'Events', componentName, options);
         if (!table || table.type !== 'events') return [];
 
         const result: ComponentData['events'] = [];
@@ -176,8 +185,9 @@ export class MarkdownParser {
      * @param content 包含 Slots 表格的文本内容
      * @returns 解析后的 Slots 表格数据
      */
-    private parseSlots(content: string, componentName?: string): ComponentData['slots'] {
-        const table = TableParser.parseTable(content, 'Slots', componentName);
+    private parseSlots(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['slots'] {
+        const table = TableParser.parseTable(content, 'Slots', componentName, options)
+            || TableParser.parseTable(content, 'Slot', componentName, options);
         if (!table || table.type !== 'slots') { return []; };
 
         return table.rows.map(row => ({
@@ -192,8 +202,8 @@ export class MarkdownParser {
      * @param content 包含外部样式类表格的文本内容
      * @returns 解析后的外部样式类表格数据
      */
-    private parseExternalClasses(content: string, componentName?: string): ComponentData['externalClasses'] {
-        const table = TableParser.parseTable(content, '外部样式类', componentName);
+    private parseExternalClasses(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['externalClasses'] {
+        const table = TableParser.parseTable(content, '外部样式类', componentName, options);
         if (!table || table.type !== 'externalClasses') { return []; };
 
         return table.rows.map(row => ({
@@ -201,6 +211,31 @@ export class MarkdownParser {
             description: row.description || '',
             version: row.version
         }));
+    }
+
+    /**
+     * 解析组件 Methods 表格（返回实例方法列表）。
+     */
+    private parseComponentMethods(
+        content: string,
+        componentName?: string,
+        options?: SectionParseOptions
+    ): ComponentData['methods'] {
+        const rows = TableParser.parseComponentMethodRows(content, componentName, options);
+        if (!rows.length) { return []; }
+
+        return rows
+            .map(row => {
+                const { cleanName, version } = this.adapter.parseName(row.name || '');
+                return {
+                    name: cleanName,
+                    description: row.description || '',
+                    parameters: row.parameters || '-',
+                    returnType: row.returnType || '-',
+                    version: version || row.version || ''
+                };
+            })
+            .filter(method => Boolean(method.name));
     }
 
     /**

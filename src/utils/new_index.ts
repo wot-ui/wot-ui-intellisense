@@ -46,8 +46,16 @@ export function kebabToCamel(str: string): string {
   ) {
     const txt = document.lineAt(line).text;
     const startCol = line === position.line ? position.character : 0;
+    let quote: string | null = null;
     for (let i = startCol; i < txt.length; i++) {
-      if (txt[i] === ">") {
+      const ch = txt[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === ">") {
         closeAngle = document.offsetAt(new vscode.Position(line, i)) + 1;
         break;
       }

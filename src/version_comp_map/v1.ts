@@ -5,6 +5,7 @@ export interface ComponentConfig {
   module?: string;
   triggers?: string[];
   docSource?: string; // 添加文档来源字段
+  headingAliases?: string[]; // 文档小节标题里对应该组件的其它写法（如 TableColumn / DropdownItem）
   isHook?: boolean; // 是否为 Hooks 函数
   hookName?: string; // Hooks 函数名（如 useToast）
 }
@@ -40,7 +41,7 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-datetime-picker-view" },
   { tag: "wd-divider" },
   { tag: "wd-drop-menu" },
-  { tag: "wd-drop-menu-item", docSource: "drop-menu" },
+  { tag: "wd-drop-menu-item", docSource: "drop-menu", headingAliases: ["DropMenuItem", "DropdownItem"] },
   { tag: "wd-fab" },
   { tag: "wd-floating-panel" },
   { tag: "wd-form" },
@@ -99,7 +100,7 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-tabbar" },
   { tag: "wd-tabbar-item", docSource: "tabbar" },
   { tag: "wd-table" },
-  { tag: "wd-table-col", docSource: "table" },
+  { tag: "wd-table-col", docSource: "table", headingAliases: ["TableColumn"] },
   { tag: "wd-tabs" },
   { tag: "wd-tag" },
   { tag: "wd-text" },

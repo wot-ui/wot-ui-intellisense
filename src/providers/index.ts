@@ -9,9 +9,14 @@ export async function registerAll(context: vscode.ExtensionContext) {
   try {
     // 创建统一的 Wot UI 提供者
     const wotUIProvider = new WotUIProvider(context);
+    // 不限制 scheme：兼容远程（vscode-remote）/ Codespaces / 虚拟工作区，
+    // 否则 Remote-SSH 等场景下不会触发补全与悬停。
     const selector: vscode.DocumentSelector = [
-      { language: "vue", scheme: "file" },
-      { language: "html", scheme: "file" },
+      { language: "vue" },
+      { language: "html" },
+      { language: "uvue" },
+      { language: "typescript" },
+      { language: "javascript" },
     ];
 
     // 注册补全提供者
@@ -24,7 +29,8 @@ export async function registerAll(context: vscode.ExtensionContext) {
         "\t",
         " ",
         ":",
-        "@"
+        "@",
+        "#"
       )
     );
 
