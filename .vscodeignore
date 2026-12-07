@@ -1,6 +1,10 @@
 .vscode/**
 .vscode-test/**
 out/**
+out-tests/**
+tests/**
+cache/**
+coverage/**
 node_modules/**
 src/**
 .gitignore
@@ -11,4 +15,5 @@ vsc-extension-quickstart.md
 **/eslint.config.mjs
 **/*.map
 **/*.ts
+tsconfig.tests.json
 **/.vscode-test.*

@@ -10,7 +10,9 @@
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}"
+				"--extensionDevelopmentPath=${workspaceFolder}",
+				"--disable-extension",
+				"baiyou.wot-uni-helper"
 			],
 			"outFiles": [
 				"${workspaceFolder}/dist/**/*.js"
