@@ -80,7 +80,7 @@ jobs:
 
       - name: Generate GitHub Changelog
         if: success()
-        run: pnpx changelogithub
+        run: pnpx changelogithub --to "${{ inputs.release_tag || github.ref_name }}"
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -91,7 +91,7 @@ jobs:
           echo "## 🚀 Extension Deployment Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### 📦 Release Information" >> $GITHUB_STEP_SUMMARY
-          echo "- **Version**: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Version**: \`${{ inputs.release_tag || github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Release Status**: ✅ Created successfully" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Registry | Status | Details |" >> $GITHUB_STEP_SUMMARY
