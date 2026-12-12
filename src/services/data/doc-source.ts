@@ -1,0 +1,361 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import * as vscode from 'vscode';
+import { gunzipSync } from 'zlib';
+
+const CONFIG_SECTION = 'wot-ui-intellisense';
+const PACKAGE_NAME = '@wot-ui/cli';
+
+export type LibraryVersion = 'v1' | 'v2' | 'vx';
+
+export interface DocLookupConfig {
+  tag: string;
+  docSource?: string;
+}
+
+export interface ResolvedDoc {
+  doc: string;
+  docFile: string;
+}
+
+export interface DocSource {
+  kind: 'builtin' | 'openwot';
+  /** 用于写入 ComponentData.packageVersion 与展示的数据版本 */
+  dataVersion: string;
+  /** 用于判断缓存是否需要重建（来源 + 版本 + 文件变更） */
+  signature: string;
+  getDoc(config: DocLookupConfig, version: LibraryVersion): ResolvedDoc | null;
+}
+
+interface ParsedSemver {
+  major: number;
+  minor: number;
+  patch: number;
+}
+
+function parseSemver(version: string): ParsedSemver | null {
+  const match = String(version || '').trim().replace(/^v/, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) {
+    return null;
+  }
+  return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) };
+}
+
+function compareSemver(a: string, b: string): number {
+  const pa = parseSemver(a);
+  const pb = parseSemver(b);
+  if (!pa || !pb) {
+    return 0;
+  }
+  for (const key of ['major', 'minor', 'patch'] as const) {
+    if (pa[key] !== pb[key]) {
+      return pa[key] - pb[key];
+    }
+  }
+  return 0;
+}
+
+/** 版本与目标版本的"距离"，用于选择最贴近项目 wot-ui 版本的数据。 */
+function semverDistance(a: ParsedSemver, target: ParsedSemver): number {
+  return (
+    Math.abs(a.major - target.major) * 1_000_000 +
+    Math.abs(a.minor - target.minor) * 1_000 +
+    Math.abs(a.patch - target.patch)
+  );
+}
+
+function cleanVersion(version?: string): string | null {
+  if (!version) {
+    return null;
+  }
+  const cleaned = String(version).replace(/[\^~>=<\s]/g, '');
+  return parseSemver(cleaned) ? cleaned : null;
+}
+
+function getConfig<T>(key: string, fallback: T): T {
+  return vscode.workspace.getConfiguration(CONFIG_SECTION).get<T>(key, fallback) ?? fallback;
+}
+
+function globalCliDataDirs(): string[] {
+  const dirs: string[] = [];
+  const appData = process.env.APPDATA;
+  if (appData) {
+    dirs.push(path.join(appData, 'npm', 'node_modules'));
+  }
+  dirs.push(
+    path.join(process.env.HOME || '', '.npm-global', 'lib', 'node_modules'),
+    '/usr/local/lib/node_modules',
+    '/usr/lib/node_modules'
+  );
+  return dirs.filter(Boolean);
+}
+
+function isDataDir(dir: string): boolean {
+  try {
+    return (
+      fs.existsSync(path.join(dir, 'versions.json')) ||
+      fs.existsSync(path.join(dir, 'versions.json.gz'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** 定位 open-wot 的数据目录：配置优先 → 工作区 node_modules → 全局安装目录。 */
+function resolveOpenWotDataDir(): string | null {
+  const configured = getConfig<string>('dataDir', '').trim();
+  if (configured) {
+    const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const abs = path.isAbsolute(configured)
+      ? configured
+      : workspaceRoot
+        ? path.join(workspaceRoot, configured)
+        : configured;
+    if (isDataDir(abs)) {
+      return abs;
+    }
+  }
+
+  const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+  for (const root of roots) {
+    let dir = path.resolve(root);
+    for (let depth = 0; depth < 64; depth++) {
+      const dataDir = path.join(dir, 'node_modules', '@wot-ui', 'cli', 'data');
+      if (isDataDir(dataDir)) {
+        return dataDir;
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) {
+        break;
+      }
+      dir = parent;
+    }
+  }
+
+  for (const base of globalCliDataDirs()) {
+    const dataDir = path.join(base, PACKAGE_NAME, 'data');
+    if (isDataDir(dataDir)) {
+      return dataDir;
+    }
+  }
+  return null;
+}
+
+function readJsonMaybeGz(basePath: string): { data: unknown; mtimeMs: number } | null {
+  const jsonPath = `${basePath}.json`;
+  const gzPath = `${basePath}.json.gz`;
+  try {
+    if (fs.existsSync(jsonPath)) {
+      return {
+        data: JSON.parse(fs.readFileSync(jsonPath, 'utf-8')),
+        mtimeMs: fs.statSync(jsonPath).mtimeMs,
+      };
+    }
+    if (fs.existsSync(gzPath)) {
+      return {
+        data: JSON.parse(gunzipSync(fs.readFileSync(gzPath)).toString('utf-8')),
+        mtimeMs: fs.statSync(gzPath).mtimeMs,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+interface OpenWotDataset {
+  version: string;
+  mtimeMs: number;
+  byTag: Map<string, { tag: string; doc?: string }>;
+}
+
+const datasetCache = new Map<string, { mtimeMs: number; dataset: OpenWotDataset }>();
+
+function resolveDataFilePath(basePath: string): string | null {
+  if (fs.existsSync(`${basePath}.json`)) {
+    return `${basePath}.json`;
+  }
+  if (fs.existsSync(`${basePath}.json.gz`)) {
+    return `${basePath}.json.gz`;
+  }
+  return null;
+}
+
+function hasBase(dir: string, baseName: string): boolean {
+  return (
+    fs.existsSync(path.join(dir, `${baseName}.json`)) ||
+    fs.existsSync(path.join(dir, `${baseName}.json.gz`))
+  );
+}
+
+function highestBundledVersion(dir: string, kind: 'v2' | 'vx'): string | null {
+  const versionsFile = readJsonMaybeGz(path.join(dir, 'versions'));
+  const data = versionsFile?.data as
+    | { v2?: Record<string, string>; x?: Record<string, string> }
+    | undefined;
+  const map = kind === 'v2' ? data?.v2 : data?.x;
+  if (!map) {
+    return null;
+  }
+  const list = Object.values(map).filter((v) => parseSemver(v));
+  list.sort(compareSemver);
+  return list.length ? list[list.length - 1] : null;
+}
+
+function chooseBaseName(dir: string, kind: 'v2' | 'vx', projectVersion?: string): string | null {
+  const project = cleanVersion(projectVersion);
+  if (kind === 'v2') {
+    if (project && hasBase(dir, `v${project}`)) {
+      return `v${project}`;
+    }
+    if (hasBase(dir, 'v2')) {
+      return 'v2';
+    }
+    const highest = highestBundledVersion(dir, 'v2');
+    return highest && hasBase(dir, `v${highest}`) ? `v${highest}` : null;
+  }
+  if (project && hasBase(dir, `x-${project}`)) {
+    return `x-${project}`;
+  }
+  if (hasBase(dir, 'x')) {
+    return 'x';
+  }
+  const highest = highestBundledVersion(dir, 'vx');
+  return highest && hasBase(dir, `x-${highest}`) ? `x-${highest}` : null;
+}
+
+function loadOpenWotDataset(
+  dir: string,
+  kind: 'v2' | 'vx',
+  projectVersion?: string
+): OpenWotDataset | null {
+  const baseName = chooseBaseName(dir, kind, projectVersion);
+  if (!baseName) {
+    return null;
+  }
+  const filePath = resolveDataFilePath(path.join(dir, baseName));
+  if (!filePath) {
+    return null;
+  }
+  let fileMtime: number;
+  try {
+    fileMtime = fs.statSync(filePath).mtimeMs;
+  } catch {
+    return null;
+  }
+  const cached = datasetCache.get(filePath);
+  if (cached && cached.mtimeMs === fileMtime) {
+    return cached.dataset;
+  }
+
+  const parsed = readJsonMaybeGz(path.join(dir, baseName));
+  if (!parsed) {
+    return null;
+  }
+  const raw = parsed.data as { version?: string; components?: Array<{ tag?: string; doc?: string }> };
+  if (!raw || !Array.isArray(raw.components)) {
+    return null;
+  }
+  const byTag = new Map<string, { tag: string; doc?: string }>();
+  for (const component of raw.components) {
+    if (component && typeof component.tag === 'string') {
+      byTag.set(component.tag, { tag: component.tag, doc: component.doc });
+    }
+  }
+  const dataset: OpenWotDataset = {
+    version: String(raw.version || 'unknown'),
+    mtimeMs: parsed.mtimeMs,
+    byTag,
+  };
+  datasetCache.set(filePath, { mtimeMs: parsed.mtimeMs, dataset });
+  return dataset;
+}
+
+function builtinGetDoc(
+  extensionPath: string,
+  version: LibraryVersion,
+  config: DocLookupConfig
+): ResolvedDoc | null {
+  const parseName = config.docSource || config.tag.replace(/^wd-/, '');
+  const filePath = path.join(extensionPath, 'component', version, `${parseName}.md`);
+  try {
+    if (!fs.existsSync(filePath)) {
+      return null;
+    }
+    return { doc: fs.readFileSync(filePath, 'utf-8'), docFile: parseName };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 解析数据来源：
+ * - v1：始终内置（open-wot 无 v1 数据）
+ * - v2/vx：若检测到 open-wot 数据且版本 >= 内置文档版本，则用 open-wot 的 doc；
+ *          否则回退内置，保证任何异常情况下都能工作。
+ */
+export function createDocSource(options: {
+  extensionPath: string;
+  version: LibraryVersion;
+  builtinPackageVersion: string;
+  projectVersion?: string;
+}): DocSource {
+  const { extensionPath, version, builtinPackageVersion, projectVersion } = options;
+  const builtinSig = `builtin:${version}:${builtinPackageVersion}`;
+
+  if (version === 'v1') {
+    return {
+      kind: 'builtin',
+      dataVersion: builtinPackageVersion,
+      signature: builtinSig,
+      getDoc: (config) => builtinGetDoc(extensionPath, version, config),
+    };
+  }
+
+  const dir = resolveOpenWotDataDir();
+  const dataset = dir ? loadOpenWotDataset(dir, version, projectVersion) : null;
+
+  // 选择最贴近项目 wot-ui 版本的数据源：open-wot 的版本快照通常比内置更精准
+  let useOpenWot = false;
+  if (dataset) {
+    const datasetV = parseSemver(dataset.version);
+    const builtinV = parseSemver(builtinPackageVersion);
+    const projectV = parseSemver(projectVersion || '');
+    if (datasetV && projectV) {
+      const datasetDistance = semverDistance(datasetV, projectV);
+      const builtinDistance = builtinV ? semverDistance(builtinV, projectV) : Number.POSITIVE_INFINITY;
+      useOpenWot =
+        datasetDistance < builtinDistance ||
+        (datasetDistance === builtinDistance && compareSemver(dataset.version, builtinPackageVersion) >= 0);
+    } else {
+      useOpenWot = !builtinV || compareSemver(dataset.version, builtinPackageVersion) >= 0;
+    }
+  }
+
+  if (dataset && useOpenWot) {
+    return {
+      kind: 'openwot',
+      dataVersion: dataset.version,
+      signature: `openwot:${version}:${dataset.version}:${Math.round(dataset.mtimeMs)}`,
+      getDoc: (config) => {
+        const parseName = config.docSource || config.tag.replace(/^wd-/, '');
+        const candidates = [`wd-${parseName}`, config.tag];
+        for (const tag of candidates) {
+          const component = dataset.byTag.get(tag);
+          if (component?.doc) {
+            return { doc: component.doc, docFile: parseName };
+          }
+        }
+        // open-wot 缺该组件（如个别子组件）时回退内置 md
+        return builtinGetDoc(extensionPath, version, config);
+      },
+    };
+  }
+
+  return {
+    kind: 'builtin',
+    dataVersion: builtinPackageVersion,
+    signature: builtinSig,
+    getDoc: (config) => builtinGetDoc(extensionPath, version, config),
+  };
+}

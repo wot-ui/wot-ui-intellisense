@@ -79,6 +79,21 @@
           "type": "boolean",
           "default": true,
           "description": "校验 wd-* 组件属性值是否在文档可选值范围内（静态字面量）"
+        },
+        "wot-ui-intellisense.updateCheck.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "检测到已安装 Open Wot CLI（@wot-ui/cli）时，检查是否有新版本并提示更新（每天最多检查一次）"
+        },
+        "wot-ui-intellisense.suggestCliInstall.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "在 Wot UI 项目中未检测到 Open Wot CLI 时，提示一次安装建议（每个项目仅一次）"
+        },
+        "wot-ui-intellisense.dataDir": {
+          "type": "string",
+          "default": "",
+          "description": "可选：Open Wot 数据目录（含 versions.json 的 data 目录）的绝对路径或相对工作区路径；留空则自动探测 @wot-ui/cli 的 data 目录"
         }
       }
     }

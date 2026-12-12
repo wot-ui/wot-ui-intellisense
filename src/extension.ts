@@ -8,6 +8,7 @@ import { CacheInitializer } from './services/cache/cache-initializer';
 import { ExtensionState } from './services/state';
 import { WotUIStatusBar } from './services/status-bar';
 import { WotUIDiagnosticProvider } from './providers/diagnostics';
+import { checkCliUpdate } from './services/update-check';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_JSON_GLOB = '**/package.json';
@@ -74,7 +75,8 @@ export async function activate(context: vscode.ExtensionContext) {
         }
         await initializer.initialize(
           info.version,
-          retry ? (done, total) => statusBar.setProgress(done, total) : undefined
+          retry ? (done, total) => statusBar.setProgress(done, total) : undefined,
+          info.packageVersion
         );
 
         state.setActiveVersion(info.version);
@@ -122,7 +124,7 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
       const changed = state.getActiveVersion() !== info.version;
       state.setActiveVersion(info.version);
-      await initializer.initialize(info.version);
+      await initializer.initialize(info.version, undefined, info.packageVersion);
       if (changed) {
         statusBar.setReady(info.version, info.packageVersion);
       }
@@ -230,6 +232,11 @@ export async function activate(context: vscode.ExtensionContext) {
     console.error('❌ registerAll 执行失败:', error);
   }
   await sync();
+
+  // 已安装 @wot-ui/cli 时，静默检查是否有新版本并提醒（不阻塞激活、失败静默）
+  void checkCliUpdate(context).catch((error) => {
+    console.error('[wot-ui-intellisense] 检查 CLI 更新失败:', error);
+  });
 
   // 按当前活动文件解析版本（monorepo 支持）：切换 / 打开文件时，用该文件所属子包的版本
   context.subscriptions.push(
