@@ -48,8 +48,14 @@ export const WOT_CLI = {
   versionArgs: ['-V'],
   /** 查询 `list` 子命令帮助（用于探测是否支持 `--library`）。 */
   listHelpArgs: ['list', '--help'],
-  /** `wot doctor` 的 JSON 输出。 */
-  doctorArgs: ['doctor', '--format', 'json'],
+  /** `wot doctor --format json` 参数；组件库显式传入，避免 auto 在 ui/x 混合项目里歧义报错。 */
+  doctorArgs(options?: { library?: WotLibrary }): string[] {
+    const args = ['doctor', '--format', 'json'];
+    if (options?.library) {
+      args.push('--library', options.library);
+    }
+    return args;
+  },
   /** 一键接入命令（仅用于展示 / 复制，不直接执行）。 */
   agentInitCommand:
     'wot agent init --client vscode --scope project --with mcp,skill,instructions --yes',
@@ -171,15 +177,26 @@ export async function getCliVersion(
 const librarySupportCache = new Map<string, boolean>();
 
 /**
+ * 清空 `--library` 支持探测缓存。
+ * CLI 可能被原地升级（如同一路径的 Volta shim 指向新版本），此时旧缓存会误判，
+ * 在升级提醒 / 重置状态后调用以强制重新探测。
+ */
+export function clearLibrarySupportCache(): void {
+  librarySupportCache.clear();
+}
+
+/**
  * 判断当前 CLI 的 `list` 是否支持 `--library`（X / uni-app x 数据必需）。
  * 旧版 CLI（如 1.1.0）没有该参数，X 数据无法获取，应提示升级。
  */
 export async function supportsLibraryOption(
   cwd: string,
-  options?: { command?: string; runner?: Runner }
+  options?: { command?: string; runner?: Runner; cliVersion?: string }
 ): Promise<boolean> {
   const command = options?.command ?? resolveWotExecutable(cwd);
-  const cached = librarySupportCache.get(command);
+  // 缓存键包含 CLI 版本：版本变化（尤其是原地升级到支持 --library 的新版）时自动失效。
+  const cacheKey = `${command}@@${options?.cliVersion ?? ''}`;
+  const cached = librarySupportCache.get(cacheKey);
   if (cached !== undefined) {
     return cached;
   }
@@ -189,7 +206,7 @@ export async function supportsLibraryOption(
   const result = await runner(WOT_CLI.listHelpArgs);
   const text = `${result.stdout}\n${result.stderr}`.toLowerCase();
   const supported = result.code === 0 && text.includes('--library');
-  librarySupportCache.set(command, supported);
+  librarySupportCache.set(cacheKey, supported);
   return supported;
 }
 
@@ -250,9 +267,14 @@ export async function getComponentsJson(options: {
 /** 运行 `wot doctor --format json`。 */
 export function runDoctor(
   cwd: string,
-  options?: { command?: string; timeoutMs?: number; maxBufferBytes?: number }
+  options?: {
+    command?: string;
+    timeoutMs?: number;
+    maxBufferBytes?: number;
+    library?: WotLibrary;
+  }
 ): Promise<WotRunResult> {
-  return runWot(WOT_CLI.doctorArgs, {
+  return runWot(WOT_CLI.doctorArgs({ library: options?.library }), {
     cwd,
     command: options?.command ?? resolveWotExecutable(cwd),
     timeoutMs: options?.timeoutMs ?? 20000,

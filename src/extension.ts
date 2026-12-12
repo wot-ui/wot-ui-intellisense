@@ -14,7 +14,13 @@ import { describeSource, formatSnapshot, type VersionSnapshot } from './services
 import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
 import type { ExternalDataset } from './services/data/cli-source';
 import { loadCliDataset, type CliDataset } from './services/data/cli-source';
-import { WOT_CLI, getCliVersion, runDoctor, supportsLibraryOption } from './services/wot-cli';
+import {
+  WOT_CLI,
+  clearLibrarySupportCache,
+  getCliVersion,
+  runDoctor,
+  supportsLibraryOption,
+} from './services/wot-cli';
 import type { CssVarProvider } from './providers/css-var-provider';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
 import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
@@ -190,7 +196,10 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     // X（uni-app x）数据依赖 --library x；旧版 CLI 不支持时无法提供，直接提示升级。
-    if (family === 'vx' && !(await supportsLibraryOption(root))) {
+    if (
+      family === 'vx' &&
+      !(await supportsLibraryOption(root, { cliVersion: installedVersion ?? undefined }))
+    ) {
       await maybeWarnCliDataUnavailable(family, installedVersion);
       return;
     }
@@ -511,7 +520,9 @@ export async function activate(context: vscode.ExtensionContext) {
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Wot UI: 正在运行 wot doctor…' },
         async () => {
-          const result = await runDoctor(root);
+          const activeFamily = state.getActiveVersion();
+          const library = activeFamily === 'vx' ? 'x' : activeFamily === 'v2' ? 'ui' : undefined;
+          const result = await runDoctor(root, { library });
           const report = parseDoctorReport(result.stdout);
           let content: string;
           if (report) {
@@ -664,7 +675,11 @@ export async function activate(context: vscode.ExtensionContext) {
           return;
         }
         const activeFamily = state.getActiveVersion();
-        if (activeFamily === 'vx' && root && !(await supportsLibraryOption(root))) {
+        if (
+          activeFamily === 'vx' &&
+          root &&
+          !(await supportsLibraryOption(root, { cliVersion: installed ?? undefined }))
+        ) {
           // 旧版 CLI 无 X 数据，切换也无意义，直接提示升级
           await maybeWarnCliDataUnavailable('vx', installed);
           return;
@@ -702,6 +717,7 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
       await resetCliState(context.globalState, context.workspaceState);
+      clearLibrarySupportCache();
       cliDatasets.clear();
       clearComponentCaches(cacheManager);
       cssVarProvider?.invalidate();

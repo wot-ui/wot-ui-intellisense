@@ -30,7 +30,7 @@ function normalizeSemver(value: string | undefined | null): string | null {
   return match ? `${match[1]}.${match[2]}.${match[3]}` : null;
 }
 
-/** 数据来源单行描述，如 `open-wot 2.5.1（内置 2.5.1）` 或 `内置 2.4.0`。 */
+/** 数据来源单行描述，如 `open-wot 2.5.1（内置 2.5.1）` 或 `内置 2.5.1`。 */
 export function describeSource(snapshot: VersionSnapshot): string {
   if (snapshot.source === 'cli') {
     return `Open Wot CLI ${snapshot.dataVersion}（内置 ${snapshot.builtinVersion}）`;

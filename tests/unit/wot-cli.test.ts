@@ -9,6 +9,7 @@ const {
   runWot,
   getCliVersion,
   supportsLibraryOption,
+  clearLibrarySupportCache,
 } = require('../../src/services/wot-cli');
 
 test('WOT_CLI.listArgs：集中生成 list 参数（含/不含 --library、精确版本）', () => {
@@ -84,4 +85,59 @@ test('supportsLibraryOption：根据 list --help 判断是否支持 --library', 
     }),
   });
   assert.equal(withoutLib, false);
+});
+
+test('WOT_CLI.doctorArgs：按组件库生成 doctor 参数（x 显式传 --library）', () => {
+  assert.deepEqual(WOT_CLI.doctorArgs({ library: 'x' }), [
+    'doctor',
+    '--format',
+    'json',
+    '--library',
+    'x',
+  ]);
+  assert.deepEqual(WOT_CLI.doctorArgs({ library: 'ui' }), [
+    'doctor',
+    '--format',
+    'json',
+    '--library',
+    'ui',
+  ]);
+  // 未知组件库时不加 --library，交给 CLI 自动识别
+  assert.deepEqual(WOT_CLI.doctorArgs(), ['doctor', '--format', 'json']);
+});
+
+test('supportsLibraryOption：CLI 版本变化时缓存失效并重新探测', async () => {
+  const command = `fake-cache-${Math.random()}`;
+  let calls = 0;
+  let stdout = 'Options:\n  --format <f>';
+  const runner = async () => {
+    calls += 1;
+    return { code: 0, stdout, stderr: '' };
+  };
+
+  // 旧版 CLI（不支持 --library）→ false
+  assert.equal(await supportsLibraryOption(process.cwd(), { command, runner, cliVersion: '1.2.0' }), false);
+  assert.equal(calls, 1);
+  // 同版本命中缓存，不再执行
+  assert.equal(await supportsLibraryOption(process.cwd(), { command, runner, cliVersion: '1.2.0' }), false);
+  assert.equal(calls, 1);
+
+  // 原地升级到支持 --library 的新版：版本变化应触发重新探测
+  stdout = 'Options:\n  --library <ui|x>';
+  assert.equal(await supportsLibraryOption(process.cwd(), { command, runner, cliVersion: '1.3.1' }), true);
+  assert.equal(calls, 2);
+});
+
+test('clearLibrarySupportCache：清空后强制重新探测', async () => {
+  const command = `fake-clear-${Math.random()}`;
+  let calls = 0;
+  const runner = async () => {
+    calls += 1;
+    return { code: 0, stdout: 'Options:\n  --library <ui|x>', stderr: '' };
+  };
+  assert.equal(await supportsLibraryOption(process.cwd(), { command, runner, cliVersion: '1.3.1' }), true);
+  assert.equal(calls, 1);
+  clearLibrarySupportCache();
+  assert.equal(await supportsLibraryOption(process.cwd(), { command, runner, cliVersion: '1.3.1' }), true);
+  assert.equal(calls, 2);
 });
