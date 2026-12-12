@@ -143,6 +143,13 @@ export class WotUIProvider implements vscode.CompletionItemProvider, vscode.Hove
                 }
                 builder.append(`\n`);
             }
+            if (componentData.demos?.length) {
+                builder.addCommandLink(
+                    `＋ 插入示例（${componentData.demos.length}）`,
+                    'wot-ui-intellisense.insertDemo',
+                    [componentName]
+                );
+            }
             builder.addDocLinks(docFile, getDocumentationUrl(componentName, version));
             return builder.build();
         }

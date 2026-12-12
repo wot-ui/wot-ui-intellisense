@@ -69,6 +69,14 @@ export class CacheInitializer {
           );
 
           if (componentData) {
+            // 合并 open-wot 提供的结构化补充数据（cssVars / demos）
+            const extras = docSource.getExtras(config);
+            if (extras?.cssVars?.length) {
+              componentData.cssVars = extras.cssVars;
+            }
+            if (extras?.demos?.length) {
+              componentData.demos = extras.demos;
+            }
             await this.cacheManager.saveComponentData(version, tagName, componentData);
             savedCount++;
             console.log(`[CacheInitializer] 已缓存: ${tagName}`);

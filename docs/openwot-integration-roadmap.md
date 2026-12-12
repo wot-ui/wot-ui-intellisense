@@ -1,0 +1,33 @@
+# Open Wot × Wot UI IntelliSense 联动路线图
+
+> 分支：`codex/feat-openwot-integration`
+> 说明：基于已接入的 open-wot 数据源中间件（`src/services/data/doc-source.ts`）继续扩展。
+
+## A. 数据能力（用上 open-wot 的 cssVars / demos 等字段）
+- [x] A1 CSS 变量：补全 + hover（数据来自 open-wot `cssVars`）
+- [x] A2 Demo 示例：命令/hover 一键插入示例（数据来自 open-wot `demos`）
+- [ ] A3 组件文档中心（Webview/TreeView 浏览 + 搜索）
+- [ ] A4 设计 Token 浏览面板
+
+## B. 诊断与代码智能
+- [x] B1 未知属性 + 拼写纠错（Did-you-mean）
+- [x] B2 未知组件标签诊断
+- [ ] B3 升级差异检查（多版本快照对比）
+- [ ] B4 Changelog 联动（hover 显示版本变更）
+- [ ] B5 Usage 分析（最常用/未使用组件）
+
+## C. CLI / MCP / Skills 生态融合
+- [x] C1 一键接入 Open Wot（`wot agent init`，复制/终端打开命令）
+- [x] C2 MCP 配置状态检查
+- [x] C3 Skills/Instructions 安装状态
+- [ ] C4 `wot doctor` 结果可视化
+
+## D. 版本与一致性（先记起来，暂不实现）
+- [ ] D1 三方版本对齐（项目 wot-ui 版本 × open-wot 数据版本 × 插件内置版本）
+- [ ] D2 Monorepo 版本面板
+- [ ] D3 数据更新即重建提示
+
+## 已完成（前置）
+- [x] 数据源中间件（open-wot `data` 优先、按项目版本择优、失败回退内置）
+- [x] CLI 更新提醒 + 未安装时一次性安装建议
+- [x] doc-source / update-check 单测

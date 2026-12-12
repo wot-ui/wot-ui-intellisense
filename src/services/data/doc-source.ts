@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { gunzipSync } from 'zlib';
+import type { CssVarData, DemoData } from '../../types/component';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_NAME = '@wot-ui/cli';
@@ -25,6 +26,8 @@ export interface DocSource {
   /** 用于判断缓存是否需要重建（来源 + 版本 + 文件变更） */
   signature: string;
   getDoc(config: DocLookupConfig, version: LibraryVersion): ResolvedDoc | null;
+  /** 可选的结构化补充数据（cssVars / demos），仅 open-wot 数据源提供。 */
+  getExtras(config: DocLookupConfig): { cssVars?: CssVarData[]; demos?: DemoData[] } | null;
 }
 
 interface ParsedSemver {
@@ -166,7 +169,7 @@ function readJsonMaybeGz(basePath: string): { data: unknown; mtimeMs: number } |
 interface OpenWotDataset {
   version: string;
   mtimeMs: number;
-  byTag: Map<string, { tag: string; doc?: string }>;
+  byTag: Map<string, { tag: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>;
 }
 
 const datasetCache = new Map<string, { mtimeMs: number; dataset: OpenWotDataset }>();
@@ -252,14 +255,22 @@ function loadOpenWotDataset(
   if (!parsed) {
     return null;
   }
-  const raw = parsed.data as { version?: string; components?: Array<{ tag?: string; doc?: string }> };
+  const raw = parsed.data as {
+    version?: string;
+    components?: Array<{ tag?: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>;
+  };
   if (!raw || !Array.isArray(raw.components)) {
     return null;
   }
-  const byTag = new Map<string, { tag: string; doc?: string }>();
+  const byTag = new Map<string, { tag: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>();
   for (const component of raw.components) {
     if (component && typeof component.tag === 'string') {
-      byTag.set(component.tag, { tag: component.tag, doc: component.doc });
+      byTag.set(component.tag, {
+        tag: component.tag,
+        doc: component.doc,
+        cssVars: component.cssVars,
+        demos: component.demos,
+      });
     }
   }
   const dataset: OpenWotDataset = {
@@ -309,6 +320,7 @@ export function createDocSource(options: {
       dataVersion: builtinPackageVersion,
       signature: builtinSig,
       getDoc: (config) => builtinGetDoc(extensionPath, version, config),
+      getExtras: () => null,
     };
   }
 
@@ -349,6 +361,16 @@ export function createDocSource(options: {
         // open-wot 缺该组件（如个别子组件）时回退内置 md
         return builtinGetDoc(extensionPath, version, config);
       },
+      getExtras: (config) => {
+        const parseName = config.docSource || config.tag.replace(/^wd-/, '');
+        for (const tag of [`wd-${parseName}`, config.tag]) {
+          const component = dataset.byTag.get(tag);
+          if (component) {
+            return { cssVars: component.cssVars, demos: component.demos };
+          }
+        }
+        return null;
+      },
     };
   }
 
@@ -357,5 +379,6 @@ export function createDocSource(options: {
     dataVersion: builtinPackageVersion,
     signature: builtinSig,
     getDoc: (config) => builtinGetDoc(extensionPath, version, config),
+    getExtras: () => null,
   };
 }

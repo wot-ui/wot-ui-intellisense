@@ -32,6 +32,18 @@
       {
         "command": "wot-ui-intellisense.refreshComponents",
         "title": "Refresh Wot UI Components"
+      },
+      {
+        "command": "wot-ui-intellisense.insertDemo",
+        "title": "Wot UI: 插入组件示例"
+      },
+      {
+        "command": "wot-ui-intellisense.setupOpenWot",
+        "title": "Wot UI: 接入 Open Wot"
+      },
+      {
+        "command": "wot-ui-intellisense.openWotStatus",
+        "title": "Wot UI: Open Wot 状态"
       }
     ],
     "languages": [
@@ -79,6 +91,16 @@
           "type": "boolean",
           "default": true,
           "description": "校验 wd-* 组件属性值是否在文档可选值范围内（静态字面量）"
+        },
+        "wot-ui-intellisense.diagnostics.unknownAttributes": {
+          "type": "boolean",
+          "default": true,
+          "description": "对 wd-* 组件上未知的属性给出提示，并给出拼写纠错建议"
+        },
+        "wot-ui-intellisense.diagnostics.unknownComponents": {
+          "type": "boolean",
+          "default": true,
+          "description": "对数据中不存在的 wd-* 组件标签给出未知组件提示"
         },
         "wot-ui-intellisense.updateCheck.enable": {
           "type": "boolean",

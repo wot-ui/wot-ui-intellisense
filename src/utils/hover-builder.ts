@@ -194,6 +194,13 @@ export class HoverBuilder {
     return this;
   }
 
+  /** 添加命令链接（如「插入示例」）。 */
+  addCommandLink(label: string, command: string, args?: unknown[]): this {
+    const query = args && args.length ? `?${encodeURIComponent(JSON.stringify(args))}` : '';
+    this.markdown.appendMarkdown(`\n\n[${label}](command:${command}${query})`);
+    return this;
+  }
+
   /**
    * 构建悬停对象
    */

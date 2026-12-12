@@ -8,7 +8,13 @@ import { CacheInitializer } from './services/cache/cache-initializer';
 import { ExtensionState } from './services/state';
 import { WotUIStatusBar } from './services/status-bar';
 import { WotUIDiagnosticProvider } from './providers/diagnostics';
-import { checkCliUpdate } from './services/update-check';
+import { checkCliUpdate, findInstalledCliVersion } from './services/update-check';
+import { registerInsertDemoCommand } from './commands/demo-insert';
+import {
+  detectMcpConfigured,
+  detectSkillInstalled,
+  summarizeOpenWotStatus,
+} from './services/open-wot-status';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_JSON_GLOB = '**/package.json';
@@ -29,6 +35,8 @@ export async function activate(context: vscode.ExtensionContext) {
   const initializer = new CacheInitializer(context);
   const statusBar = new WotUIStatusBar();
   context.subscriptions.push(statusBar);
+
+  registerInsertDemoCommand(context, cacheManager);
 
   let syncing: Promise<void> | null = null;
 
@@ -194,6 +202,50 @@ export async function activate(context: vscode.ExtensionContext) {
         }
       }
     )
+  );
+
+  // Open Wot：一键接入（复制 / 终端打开 init 命令）
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.setupOpenWot', async () => {
+      const command =
+        'wot agent init --client vscode --scope project --with mcp,skill,instructions --yes';
+      const choice = await vscode.window.showInformationMessage(
+        'Open Wot 接入：将向项目写入 MCP、Skill 与 Instructions，可执行以下命令：',
+        '复制命令',
+        '在终端打开',
+        '查看文档'
+      );
+      if (choice === '复制命令') {
+        await vscode.env.clipboard.writeText(command);
+        vscode.window.showInformationMessage(`已复制：${command}`);
+      } else if (choice === '在终端打开') {
+        const terminal = vscode.window.createTerminal('Open Wot');
+        terminal.show();
+        terminal.sendText(command, false);
+      } else if (choice === '查看文档') {
+        await vscode.env.openExternal(
+          vscode.Uri.parse('https://github.com/wot-ui/open-wot#-30-秒接入')
+        );
+      }
+    })
+  );
+
+  // Open Wot：查看接入状态（CLI / MCP / Skill）
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.openWotStatus', async () => {
+      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+      if (!root) {
+        vscode.window.showInformationMessage('Open Wot 状态：未打开工作区');
+        return;
+      }
+      const status = {
+        cliVersion: findInstalledCliVersion(),
+        mcpConfigured: detectMcpConfigured(root),
+        skillInstalled: detectSkillInstalled(root),
+        workspaceRoot: root,
+      };
+      vscode.window.showInformationMessage(summarizeOpenWotStatus(status), { modal: true });
+    })
   );
 
   // 配置变化
