@@ -4,7 +4,7 @@ import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
 import { WotUIVersionDetector } from './detector/version-detector';
-import { probeCliVersion } from './data/cli-source';
+import { getCliVersion } from './wot-cli';
 import { packageVersion as v1PackageVersion } from '../version_comp_map/v1';
 import { packageVersion as v2PackageVersion } from '../version_comp_map/v2';
 import { packageVersion as vxPackageVersion } from '../version_comp_map/vx';
@@ -296,7 +296,7 @@ export async function checkCliUpdate(context: vscode.ExtensionContext): Promise<
   // 用命令（`wot -V`）优先探测，兼容 Volta / pnpm 等非标准全局目录；
   // 命令不可用再回退到目录扫描。这样与「数据源检测」保持一致。
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  const installedVersion = (root ? await probeCliVersion(root) : null) ?? findInstalledCliVersion();
+  const installedVersion = (root ? await getCliVersion(root) : null) ?? findInstalledCliVersion();
   if (!installedVersion) {
     // 没装：在 wot-ui 项目里最多提示一次安装建议
     if (!isSuggestInstallDisabled()) {

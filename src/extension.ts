@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { exec } from 'child_process';
 import { registerAll } from './providers/index';
 import { WotUIVersionDetector } from './services/detector/version-detector';
 import { ComponentCacheManager } from './services/cache/cache-manager';
@@ -14,12 +13,8 @@ import { registerInsertDemoCommand } from './commands/demo-insert';
 import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
 import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
 import type { ExternalDataset } from './services/data/cli-source';
-import {
-  loadCliDataset,
-  probeCliVersion,
-  supportsLibraryOption,
-  type CliDataset,
-} from './services/data/cli-source';
+import { loadCliDataset, type CliDataset } from './services/data/cli-source';
+import { WOT_CLI, getCliVersion, runDoctor, supportsLibraryOption } from './services/wot-cli';
 import type { CssVarProvider } from './providers/css-var-provider';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
 import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
@@ -58,28 +53,6 @@ function dataSourceModeLabel(mode: DataSourceMode): string {
 
 function readEnabled(): boolean {
   return vscode.workspace.getConfiguration(CONFIG_SECTION).get<boolean>('enable', true) ?? true;
-}
-
-/** 在项目目录执行 wot CLI（使用本地安装的 @wot-ui/cli，不联网、不全局安装）。 */
-function runWot(
-  cwd: string,
-  args: string
-): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    exec(
-      `npx --no-install wot ${args}`,
-      { cwd, timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        const code =
-          error && typeof (error as { code?: unknown }).code === 'number'
-            ? (error as { code: number }).code
-            : error
-              ? 1
-              : 0;
-        resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
-      }
-    );
-  });
 }
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -153,7 +126,7 @@ export async function activate(context: vscode.ExtensionContext) {
     if (existing && (!projectVersion || existing.version === projectVersion)) {
       return existing;
     }
-    const cliVersion = (await probeCliVersion(root)) ?? findInstalledCliVersion() ?? '';
+    const cliVersion = (await getCliVersion(root)) ?? findInstalledCliVersion() ?? '';
     const dataset = await loadCliDataset({ cwd: root, library, projectVersion, cliVersion });
     if (dataset) {
       cliDatasets.set(family, dataset);
@@ -210,7 +183,7 @@ export async function activate(context: vscode.ExtensionContext) {
       return;
     }
 
-    const installedVersion = (await probeCliVersion(root)) ?? findInstalledCliVersion();
+    const installedVersion = (await getCliVersion(root)) ?? findInstalledCliVersion();
     if (!installedVersion) {
       // 未安装：交给 checkCliUpdate 的一次性安装建议，不在这里打扰。
       return;
@@ -538,7 +511,7 @@ export async function activate(context: vscode.ExtensionContext) {
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title: 'Wot UI: 正在运行 wot doctor…' },
         async () => {
-          const result = await runWot(root, 'doctor --format json');
+          const result = await runDoctor(root);
           const report = parseDoctorReport(result.stdout);
           let content: string;
           if (report) {
@@ -599,8 +572,7 @@ export async function activate(context: vscode.ExtensionContext) {
   // Open Wot：一键接入（复制 / 终端打开 init 命令）
   context.subscriptions.push(
     vscode.commands.registerCommand('wot-ui-intellisense.setupOpenWot', async () => {
-      const command =
-        'wot agent init --client vscode --scope project --with mcp,skill,instructions --yes';
+      const command = WOT_CLI.agentInitCommand;
       const choice = await vscode.window.showInformationMessage(
         'Open Wot 接入：将向项目写入 MCP、Skill 与 Instructions，可执行以下命令：',
         '复制命令',
@@ -677,7 +649,7 @@ export async function activate(context: vscode.ExtensionContext) {
       if (picked.value === 'cli') {
         const root = workspaceRoot();
         const installed = root
-          ? ((await probeCliVersion(root)) ?? findInstalledCliVersion())
+          ? ((await getCliVersion(root)) ?? findInstalledCliVersion())
           : null;
         if (!installed) {
           const choice = await vscode.window.showInformationMessage(
