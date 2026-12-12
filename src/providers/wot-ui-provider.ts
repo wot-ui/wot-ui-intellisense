@@ -104,7 +104,7 @@ export class WotUIProvider implements vscode.CompletionItemProvider, vscode.Hove
             const componentName = attrInfo.tagName.replace(/^wd-/, '');
             const componentData = this.cacheManager.getComponentData(version, componentName);
 
-            if (!componentData) return null;
+            if (!componentData) {return null;}
 
             return this.createComponentHoverContent(componentData, attrInfo, componentName, version);
 
@@ -275,7 +275,7 @@ export class WotUIProvider implements vscode.CompletionItemProvider, vscode.Hove
 
         for (const comp of components) {
             // Hook（use-*）不是标签，不能混入标签补全
-            if (comp.startsWith('use-')) continue;
+            if (comp.startsWith('use-')) {continue;}
             const tagName = `wd-${comp}`;
             if (!filter || tagName.includes(filter)) {
                 const item = new vscode.CompletionItem(tagName, vscode.CompletionItemKind.Class);
@@ -575,13 +575,13 @@ export class WotUIProvider implements vscode.CompletionItemProvider, vscode.Hove
                 tagStartIndex = i;
                 break;
             }
-            if (textBeforeCursor[i] === '>') break;
+            if (textBeforeCursor[i] === '>') {break;}
         }
 
         if (tagStartIndex !== -1) {
             const tagContent = textBeforeCursor.substring(tagStartIndex + 1);
             const tagNameMatch = tagContent.match(/^([a-zA-Z0-9-]+)/);
-            if (tagNameMatch) return tagNameMatch[1];
+            if (tagNameMatch) {return tagNameMatch[1];}
         }
 
         return null;

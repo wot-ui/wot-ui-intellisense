@@ -117,7 +117,7 @@ export class HoverBuilder {
    */
   addItem(item: Record<string, any>, type: keyof typeof FieldDisplay): this {
     const config = FieldDisplay[type];
-    if (!config) return this;
+    if (!config) {return this;}
 
     // 添加标题
     if (item.name) {
@@ -133,10 +133,10 @@ export class HoverBuilder {
 
     for (const fieldName of sortedFields) {
       let value = item[fieldName];
-      if (!value || value === '-') continue;
+      if (!value || value === '-') {continue;}
 
       const fieldConfig = FieldConfig[fieldName];
-      if (!fieldConfig) continue;
+      if (!fieldConfig) {continue;}
 
       // 特殊处理可选值
       if (fieldName === 'values' && Array.isArray(value) && value.length > 0) {
