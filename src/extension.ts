@@ -13,6 +13,9 @@ import { checkCliUpdate, findInstalledCliVersion } from './services/update-check
 import { registerInsertDemoCommand } from './commands/demo-insert';
 import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
 import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
+import type { ExternalDataset } from './services/data/cli-source';
+import { loadCliDataset, probeCliVersion, type CliDataset } from './services/data/cli-source';
+import type { CssVarProvider } from './providers/css-var-provider';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
 import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
 import {
@@ -24,6 +27,27 @@ import {
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_JSON_GLOB = '**/package.json';
 const RESYNC_DEBOUNCE_MS = 400;
+
+type DataSourceMode = 'auto' | 'cli' | 'builtin';
+/** workspaceState 键：记录用户是否同意使用 Open Wot CLI 数据（每项目一次）。 */
+const DATA_SOURCE_CONSENT_KEY = 'wotUiCli.dataSourceConsent';
+
+function readDataSourceMode(): DataSourceMode {
+  const value = vscode.workspace
+    .getConfiguration(CONFIG_SECTION)
+    .get<string>('dataSource.mode', 'auto');
+  return value === 'cli' || value === 'builtin' ? value : 'auto';
+}
+
+function dataSourceModeLabel(mode: DataSourceMode): string {
+  if (mode === 'cli') {
+    return 'Open Wot CLI 数据';
+  }
+  if (mode === 'builtin') {
+    return '仅内置数据';
+  }
+  return '自动（推荐）';
+}
 
 function readEnabled(): boolean {
   return vscode.workspace.getConfiguration(CONFIG_SECTION).get<boolean>('enable', true) ?? true;
@@ -64,6 +88,146 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(statusBar);
 
   registerInsertDemoCommand(context, cacheManager);
+
+  // ===== 数据源（内置 / 磁盘 open-wot / CLI）状态 =====
+  let cssVarProvider: CssVarProvider | undefined;
+  let diagnosticsRef: WotUIDiagnosticProvider | undefined;
+  const cliDatasets = new Map<'v2' | 'vx', CliDataset>();
+  let suppressModeReload = false;
+
+  const workspaceRoot = (): string | null =>
+    vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+
+  const currentConsent = (): string | undefined =>
+    context.workspaceState.get<string>(DATA_SOURCE_CONSENT_KEY);
+
+  /** 当前是否应该使用 CLI 数据：builtin 否；cli 是；auto 仅当用户同意过。 */
+  const shouldUseCli = (): boolean => {
+    const mode = readDataSourceMode();
+    if (mode === 'builtin') {
+      return false;
+    }
+    if (mode === 'cli') {
+      return true;
+    }
+    return currentConsent() === 'granted';
+  };
+
+  const externalDatasetFor = (family: 'v1' | 'v2' | 'vx'): ExternalDataset | null => {
+    if (family === 'v1' || !shouldUseCli()) {
+      return null;
+    }
+    const dataset = cliDatasets.get(family);
+    if (!dataset) {
+      return null;
+    }
+    return {
+      kind: 'cli',
+      version: dataset.version,
+      signature: dataset.signature,
+      byTag: dataset.byTag,
+    };
+  };
+
+  /** 按需加载并缓存某组件线的 CLI 数据集（失败返回 null，不抛错）。 */
+  const ensureCliDataset = async (
+    family: 'v1' | 'v2' | 'vx',
+    projectVersion?: string
+  ): Promise<CliDataset | null> => {
+    if (family === 'v1') {
+      return null;
+    }
+    const root = workspaceRoot();
+    if (!root) {
+      return null;
+    }
+    const library = family === 'vx' ? 'x' : 'ui';
+    const existing = cliDatasets.get(family);
+    if (existing && (!projectVersion || existing.version === projectVersion)) {
+      return existing;
+    }
+    const cliVersion = (await probeCliVersion(root)) ?? findInstalledCliVersion() ?? '';
+    const dataset = await loadCliDataset({ cwd: root, library, projectVersion, cliVersion });
+    if (dataset) {
+      cliDatasets.set(family, dataset);
+    }
+    return dataset;
+  };
+
+  /** 初始化结束后在后台执行：按数据源模式检测/询问，并在允许时改用 CLI 数据（不阻塞启动）。 */
+  const setupCliDataSource = async (): Promise<void> => {
+    const mode = readDataSourceMode();
+    if (mode === 'builtin') {
+      return;
+    }
+    const family = state.getActiveVersion();
+    const projectVersion = state.getVersionSnapshot()?.projectVersion;
+    if (!family || family === 'v1') {
+      return;
+    }
+    const root = workspaceRoot();
+    if (!root) {
+      return;
+    }
+
+    const installedVersion = (await probeCliVersion(root)) ?? findInstalledCliVersion();
+    if (!installedVersion) {
+      // 未安装：交给 checkCliUpdate 的一次性安装建议，不在这里打扰。
+      return;
+    }
+
+    let consent = currentConsent();
+    if (mode === 'cli') {
+      consent = 'granted';
+      if (currentConsent() !== 'granted') {
+        await context.workspaceState.update(DATA_SOURCE_CONSENT_KEY, 'granted');
+      }
+    } else if (consent !== 'granted' && consent !== 'denied') {
+      const choice = await vscode.window.showInformationMessage(
+        `检测到已安装 Open Wot CLI（v${installedVersion}）。是否允许插件读取它的组件数据？` +
+          '启用后可获得与本地 wot-ui 版本一致的最新文档、示例与 CSS 变量；不启用则继续使用内置/本地数据。',
+        '允许并启用',
+        '暂不使用',
+        '不再提示'
+      );
+      if (choice === '允许并启用') {
+        consent = 'granted';
+        await context.workspaceState.update(DATA_SOURCE_CONSENT_KEY, 'granted');
+      } else {
+        // 「暂不使用 / 不再提示 / 关闭」都记为拒绝，避免反复打扰；可通过命令重新切换。
+        consent = 'denied';
+        await context.workspaceState.update(DATA_SOURCE_CONSENT_KEY, 'denied');
+        return;
+      }
+    }
+
+    if (consent !== 'granted') {
+      return;
+    }
+
+    const dataset = await ensureCliDataset(family, projectVersion);
+    if (!dataset) {
+      return;
+    }
+    const current = state.getVersionSnapshot();
+    if (current?.source === 'cli' && current.dataVersion === dataset.version) {
+      return;
+    }
+    await sync(true);
+  };
+
+  /** 重新按当前模式解析数据源并重建（用于设置/命令切换后）。 */
+  const reloadDataSource = async (): Promise<void> => {
+    const mode = readDataSourceMode();
+    const family = state.getActiveVersion();
+    const projectVersion = state.getVersionSnapshot()?.projectVersion;
+    if (mode !== 'builtin' && family && family !== 'v1' && shouldUseCli()) {
+      await ensureCliDataset(family, projectVersion);
+    }
+    await sync(true);
+    cssVarProvider?.invalidate();
+    diagnosticsRef?.validateAllOpen();
+  };
 
   /** 记录最近一次数据源快照，并在「数据版本」变化时提示（D-lite）。 */
   const applySnapshot = (
@@ -135,12 +299,26 @@ export async function activate(context: vscode.ExtensionContext) {
         if (forceRebuild) {
           cacheManager.clearVersionCache(info.version);
         }
+        const beforeSnapshot = state.getVersionSnapshot();
         const result = await initializer.initialize(
           info.version,
           retry ? (done, total) => statusBar.setProgress(done, total) : undefined,
-          info.packageVersion
+          info.packageVersion,
+          {
+            externalDataset: externalDatasetFor(info.version),
+            preferBuiltinOnly: readDataSourceMode() === 'builtin',
+          }
         );
         const snapshot = applySnapshot(info, result);
+        if (
+          !beforeSnapshot ||
+          beforeSnapshot.source !== snapshot.source ||
+          beforeSnapshot.dataVersion !== snapshot.dataVersion
+        ) {
+          // 数据来源/版本变化：CSS 变量索引与诊断需要基于新缓存重算
+          cssVarProvider?.invalidate();
+          diagnosticsRef?.validateAllOpen();
+        }
 
         state.setActiveVersion(info.version);
         if (usedFallback) {
@@ -187,10 +365,22 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
       const changed = state.getActiveVersion() !== info.version;
       state.setActiveVersion(info.version);
-      const result = await initializer.initialize(info.version, undefined, info.packageVersion);
+      const beforeSnapshot = state.getVersionSnapshot();
+      const result = await initializer.initialize(info.version, undefined, info.packageVersion, {
+        externalDataset: externalDatasetFor(info.version),
+        preferBuiltinOnly: readDataSourceMode() === 'builtin',
+      });
       const snapshot = applySnapshot(info, result);
       if (changed) {
         statusBar.setReady(info.version, info.packageVersion, describeSource(snapshot));
+      }
+      if (
+        !beforeSnapshot ||
+        beforeSnapshot.source !== snapshot.source ||
+        beforeSnapshot.dataVersion !== snapshot.dataVersion
+      ) {
+        cssVarProvider?.invalidate();
+        diagnosticsRef?.validateAllOpen();
       }
     } catch (error) {
       console.error('[wot-ui-intellisense] 按文件解析版本失败:', error);
@@ -400,11 +590,88 @@ export async function activate(context: vscode.ExtensionContext) {
     })
   );
 
+  // 数据源切换（命令 / 设置项双向）：auto | cli | builtin
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.switchDataSource', async () => {
+      const current = readDataSourceMode();
+      const picked = await vscode.window.showQuickPick(
+        [
+          {
+            label: '自动（推荐）',
+            description: current === 'auto' ? '当前' : '',
+            detail: '启动先用内置数据；检测到 Open Wot CLI 时询问并改用其数据（不阻塞启动）',
+            value: 'auto' as DataSourceMode,
+          },
+          {
+            label: '使用 Open Wot CLI 数据',
+            description: current === 'cli' ? '当前' : '',
+            detail: '直接读取本地已安装的 @wot-ui/cli 数据（与项目 wot-ui 版本一致）',
+            value: 'cli' as DataSourceMode,
+          },
+          {
+            label: '仅使用内置数据',
+            description: current === 'builtin' ? '当前' : '',
+            detail: '完全离线，不读取 CLI / open-wot 数据',
+            value: 'builtin' as DataSourceMode,
+          },
+        ],
+        { placeHolder: `当前数据源：${dataSourceModeLabel(current)}` }
+      );
+      if (!picked) {
+        return;
+      }
+      if (picked.value === current) {
+        vscode.window.showInformationMessage(`数据源已是「${dataSourceModeLabel(current)}」`);
+        return;
+      }
+      if (picked.value === 'cli') {
+        const root = workspaceRoot();
+        const installed = root
+          ? ((await probeCliVersion(root)) ?? findInstalledCliVersion())
+          : null;
+        if (!installed) {
+          const choice = await vscode.window.showInformationMessage(
+            '未检测到 Open Wot CLI，暂时无法使用 CLI 数据源。是否复制安装命令？',
+            '复制安装命令',
+            '取消'
+          );
+          if (choice === '复制安装命令') {
+            await vscode.env.clipboard.writeText('npm install -g @wot-ui/cli@latest');
+            vscode.window.showInformationMessage('已复制：npm install -g @wot-ui/cli@latest');
+          }
+          return;
+        }
+        await context.workspaceState.update(DATA_SOURCE_CONSENT_KEY, 'granted');
+      }
+      suppressModeReload = true;
+      try {
+        await vscode.workspace
+          .getConfiguration(CONFIG_SECTION)
+          .update('dataSource.mode', picked.value, vscode.ConfigurationTarget.Workspace);
+      } finally {
+        suppressModeReload = false;
+      }
+      await reloadDataSource();
+      const snap = state.getVersionSnapshot();
+      vscode.window.showInformationMessage(
+        `数据源已切换为「${dataSourceModeLabel(picked.value)}」${snap ? `（${describeSource(snap)}）` : ''}`
+      );
+    })
+  );
+
   // 配置变化
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration(`${CONFIG_SECTION}.enable`)) {
         state.setEnabled(readEnabled());
+      }
+      if (event.affectsConfiguration(`${CONFIG_SECTION}.dataSource.mode`) && !suppressModeReload) {
+        // 从设置界面修改数据源：稍后重建，避免与命令内的重建互相竞争
+        setTimeout(() => {
+          void reloadDataSource().catch((error) =>
+            console.error('[wot-ui-intellisense] 切换数据源失败:', error)
+          );
+        }, 150);
       }
     })
   );
@@ -430,16 +697,24 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // 先注册 Provider（检测期间可显示“检测中”占位），再同步版本与缓存
   try {
-    await registerAll(context);
+    const providers = await registerAll(context);
+    cssVarProvider = providers?.cssVarProvider;
     console.log('✅ registerAll 执行成功');
   } catch (error) {
     console.error('❌ registerAll 执行失败:', error);
   }
+
+  // 启动策略：先用内置/磁盘数据就绪（快），再在后台检测 CLI 并按需重建（不阻塞启动）。
   await sync();
 
   // 已安装 @wot-ui/cli 时，静默检查是否有新版本并提醒（不阻塞激活、失败静默）
   void checkCliUpdate(context).catch((error) => {
     console.error('[wot-ui-intellisense] 检查 CLI 更新失败:', error);
+  });
+
+  // 后台询问/启用 CLI 数据源（失败静默、不阻塞）
+  void setupCliDataSource().catch((error) => {
+    console.error('[wot-ui-intellisense] 启用 CLI 数据源失败:', error);
   });
 
   // 按当前活动文件解析版本（monorepo 支持）：切换 / 打开文件时，用该文件所属子包的版本
@@ -457,6 +732,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // 属性值诊断（默认开启）：校验 wd-* 组件静态属性值是否在文档可选值范围内
   const diagnostics = new WotUIDiagnosticProvider(context);
+  diagnosticsRef = diagnostics;
   context.subscriptions.push(diagnostics);
   diagnostics.register(context);
   diagnostics.validateAllOpen();

@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { gunzipSync } from 'zlib';
 import type { CssVarData, DemoData, EventData, PropData, SlotData } from '../../types/component';
+import type { ExternalComponent, ExternalDataset } from './cli-source';
 import type { SnapshotComponent, VersionDataset } from '../version-diff';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
@@ -21,7 +22,7 @@ export interface ResolvedDoc {
 }
 
 export interface DocSource {
-  kind: 'builtin' | 'openwot';
+  kind: 'builtin' | 'openwot' | 'cli';
   /** 用于写入 ComponentData.packageVersion 与展示的数据版本 */
   dataVersion: string;
   /** 用于判断缓存是否需要重建（来源 + 版本 + 文件变更） */
@@ -301,6 +302,51 @@ function builtinGetDoc(
 }
 
 /**
+ * 构造一个以外部数据集（CLI）为文档来源的 DocSource：
+ * - 优先用数据集里的 doc（open-wot 原生 Markdown）解析组件；
+ * - 数据集缺该组件时回退内置 md，保证极端情况下仍可用；
+ * - cssVars / demos 通过 getExtras 暴露，供 CacheInitializer 合并。
+ */
+function createExternalSource(
+  dataset: ExternalDataset,
+  extensionPath: string,
+  version: LibraryVersion
+): DocSource {
+  const resolveComponent = (
+    config: DocLookupConfig
+  ): { parseName: string; component: ExternalComponent } | null => {
+    const parseName = config.docSource || config.tag.replace(/^wd-/, '');
+    for (const tag of [`wd-${parseName}`, config.tag]) {
+      const component = dataset.byTag.get(tag);
+      if (component) {
+        return { parseName, component };
+      }
+    }
+    return null;
+  };
+
+  return {
+    kind: 'cli',
+    dataVersion: dataset.version,
+    signature: `cli:${version}:${dataset.signature}`,
+    getDoc: (config) => {
+      const found = resolveComponent(config);
+      if (found?.component.doc) {
+        return { doc: found.component.doc, docFile: found.parseName };
+      }
+      return builtinGetDoc(extensionPath, version, config);
+    },
+    getExtras: (config) => {
+      const found = resolveComponent(config);
+      if (!found) {
+        return null;
+      }
+      return { cssVars: found.component.cssVars, demos: found.component.demos };
+    },
+  };
+}
+
+/**
  * 解析数据来源：
  * - v1：始终内置（open-wot 无 v1 数据）
  * - v2/vx：若检测到 open-wot 数据且版本 >= 内置文档版本，则用 open-wot 的 doc；
@@ -311,11 +357,31 @@ export function createDocSource(options: {
   version: LibraryVersion;
   builtinPackageVersion: string;
   projectVersion?: string;
+  /** 显式传入的外部数据源（如用户同意使用 CLI 数据）。存在时优先于磁盘 open-wot / 内置。 */
+  externalDataset?: ExternalDataset | null;
+  /** 强制只用内置数据（忽略磁盘 open-wot 数据）。用于用户选择「仅内置」模式。 */
+  preferBuiltinOnly?: boolean;
 }): DocSource {
-  const { extensionPath, version, builtinPackageVersion, projectVersion } = options;
+  const { extensionPath, version, builtinPackageVersion, projectVersion, externalDataset } = options;
   const builtinSig = `builtin:${version}:${builtinPackageVersion}`;
 
   if (version === 'v1') {
+    return {
+      kind: 'builtin',
+      dataVersion: builtinPackageVersion,
+      signature: builtinSig,
+      getDoc: (config) => builtinGetDoc(extensionPath, version, config),
+      getExtras: () => null,
+    };
+  }
+
+  // 用户显式选择的外部数据源（CLI）：直接使用，不再做版本比较（CLI 已按项目版本自动解析）。
+  if (externalDataset && externalDataset.kind === 'cli' && externalDataset.byTag.size > 0) {
+    return createExternalSource(externalDataset, extensionPath, version);
+  }
+
+  // 用户明确选择「仅内置」：跳过磁盘 open-wot 数据。
+  if (options.preferBuiltinOnly) {
     return {
       kind: 'builtin',
       dataVersion: builtinPackageVersion,

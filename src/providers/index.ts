@@ -3,11 +3,17 @@ import { WotUIProvider } from "./wot-ui-provider";
 import { CssVarProvider } from "./css-var-provider";
 import { ComponentCacheManager } from "../services/cache/cache-manager";
 
+/** registerAll 返回的 provider 实例，供数据源切换等场景做缓存失效。 */
+export interface RegisteredProviders {
+  wotUIProvider: WotUIProvider;
+  cssVarProvider: CssVarProvider;
+}
+
 /**
  * 注册 Wot UI 插件功能
  * 统一注册补全和悬停提供者
  */
-export async function registerAll(context: vscode.ExtensionContext) {
+export async function registerAll(context: vscode.ExtensionContext): Promise<RegisteredProviders | undefined> {
   try {
     // 创建统一的 Wot UI 提供者
     const wotUIProvider = new WotUIProvider(context);
@@ -51,7 +57,9 @@ export async function registerAll(context: vscode.ExtensionContext) {
     );
 
     console.log("✅ Wot UI 提供者注册完成");
+    return { wotUIProvider, cssVarProvider };
   } catch (error) {
     console.error("[wot-ui-intellisense] Failed to register Wot UI provider:", error);
+    return undefined;
   }
 }

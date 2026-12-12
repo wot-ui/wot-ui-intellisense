@@ -56,6 +56,10 @@
       {
         "command": "wot-ui-intellisense.openWotStatus",
         "title": "Wot UI: Open Wot 状态"
+      },
+      {
+        "command": "wot-ui-intellisense.switchDataSource",
+        "title": "Wot UI: 切换数据源"
       }
     ],
     "languages": [
@@ -128,6 +132,21 @@
           "type": "string",
           "default": "",
           "description": "可选：Open Wot 数据目录（含 versions.json 的 data 目录）的绝对路径或相对工作区路径；留空则自动探测 @wot-ui/cli 的 data 目录"
+        },
+        "wot-ui-intellisense.dataSource.mode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "cli",
+            "builtin"
+          ],
+          "enumDescriptions": [
+            "默认先用内置数据；检测到 Open Wot CLI 时询问并改用其数据（不阻塞启动）",
+            "直接读取本地已安装的 @wot-ui/cli 数据（与项目 wot-ui 版本一致）",
+            "完全离线，仅使用插件内置数据"
+          ],
+          "default": "auto",
+          "description": "组件数据来源：auto（自动，推荐）/ cli（Open Wot CLI）/ builtin（仅内置）"
         }
       }
     }

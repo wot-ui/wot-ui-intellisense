@@ -7,7 +7,7 @@ import { installVscodeStub } from '../helpers/vscode-stub';
 
 const vscode = installVscodeStub();
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { findInstalledCliVersion, isNewerVersion } = require('../../src/services/update-check');
+const { findInstalledCli, findInstalledCliVersion, isNewerVersion } = require('../../src/services/update-check');
 
 function tmp(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -33,6 +33,17 @@ test('findInstalledCliVersion：从项目 node_modules 识别', () => {
   vscode.workspace.workspaceFolders = [{ uri: { fsPath: project } }];
 
   assert.equal(findInstalledCliVersion(), '1.3.0');
+});
+
+test('findInstalledCli：返回版本与 package.json 路径', () => {
+  const project = tmp('wot-cli-desc-');
+  writeCliPackage(project, '1.3.1');
+  vscode.workspace.workspaceFolders = [{ uri: { fsPath: project } }];
+
+  const info = findInstalledCli();
+  assert.ok(info);
+  assert.equal(info!.version, '1.3.1');
+  assert.match(info!.path, /@wot-ui[\\/]cli[\\/]package\.json$/);
 });
 
 test('findInstalledCliVersion：monorepo 向上查找命中根 node_modules', () => {

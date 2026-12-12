@@ -2,13 +2,14 @@ import * as vscode from 'vscode';
 import { CACHE_SCHEMA_VERSION, ComponentCacheManager } from '../cache/cache-manager';
 import { MarkdownParser } from '../parsers/MarkdownParser';
 import { createDocSource } from '../data/doc-source';
+import type { ExternalDataset } from '../data/cli-source';
 import { COMPONENT_MAP as V1_COMPONENT_MAP, packageVersion as v1PackageVersion } from '../../version_comp_map/v1';
 import { COMPONENT_MAP as V2_COMPONENT_MAP, packageVersion as v2PackageVersion } from '../../version_comp_map/v2';
 import { COMPONENT_MAP as VX_COMPONENT_MAP, packageVersion as vxPackageVersion } from '../../version_comp_map/vx';
 
 /** 一次缓存初始化解析到的数据来源信息，供上层（状态栏 / 版本信息）展示。 */
 export interface InitializeResult {
-  source: 'builtin' | 'openwot';
+  source: 'builtin' | 'openwot' | 'cli';
   dataVersion: string;
   builtinVersion: string;
 }
@@ -32,7 +33,8 @@ export class CacheInitializer {
   async initialize(
     version: 'v1' | 'v2' | 'vx',
     onProgress?: (done: number, total: number) => void,
-    projectVersion?: string
+    projectVersion?: string,
+    options?: { externalDataset?: ExternalDataset | null; preferBuiltinOnly?: boolean }
   ): Promise<InitializeResult> {
     const componentMap = version === 'v2' ? V2_COMPONENT_MAP : version === 'vx' ? VX_COMPONENT_MAP : V1_COMPONENT_MAP;
     const packageVersion = version === 'v2' ? v2PackageVersion : version === 'vx' ? vxPackageVersion : v1PackageVersion;
@@ -43,6 +45,8 @@ export class CacheInitializer {
       version,
       builtinPackageVersion: packageVersion,
       projectVersion,
+      externalDataset: options?.externalDataset,
+      preferBuiltinOnly: options?.preferBuiltinOnly,
     });
     const result: InitializeResult = {
       source: docSource.kind,

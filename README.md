@@ -147,6 +147,15 @@
 ### 8. 组件方法
 - 悬停展示组件实例方法（如 `wd-bar-code` 的 `exportImage`）
 
+## 🔌 数据来源（Open Wot 联动）
+
+插件默认携带内置文档即可开箱使用；若本机安装了 [Open Wot CLI](https://github.com/wot-ui/open-wot)（`@wot-ui/cli`），可改用其数据（与项目 wot-ui 版本一致的文档、示例、CSS 变量）。
+
+- **启动策略**：先用内置数据就绪（不阻塞），随后在后台检测 CLI；检测到会在项目内询问一次是否启用，选择结果按项目记忆。
+- **优先级**：已启用的 CLI 数据 → 本地 open-wot 数据 → 内置数据。
+- **可随时切换**：命令面板执行 `Wot UI: 切换数据源`，或在设置中调整 `wot-ui-intellisense.dataSource.mode`（`auto` / `cli` / `builtin`）。
+- **更新提醒**：已安装 CLI 且检测到新版本时，会提示更新（每天最多检查一次）；未安装时在项目内最多提示一次安装建议。
+
 ## 🛠️ 注意
 
 - 该插件仅支持 Wot UI 组件库的智能提示，不支持其他组件库。
@@ -163,6 +172,10 @@
 | --- | --- | --- | --- |
 | `wot-ui-intellisense.enable` | boolean | `true` | 启用 Wot UI 组件补全与悬停提示 |
 | `wot-ui-intellisense.diagnostics.enable` | boolean | `true` | 校验 `wd-*` 组件属性值是否在文档可选值范围内（仅静态字面量） |
+| `wot-ui-intellisense.dataSource.mode` | string | `auto` | 组件数据来源：`auto`（自动，推荐）/ `cli`（Open Wot CLI）/ `builtin`（仅内置） |
+| `wot-ui-intellisense.updateCheck.enable` | boolean | `true` | 检测到已安装 Open Wot CLI 时检查新版本并提示更新 |
+| `wot-ui-intellisense.suggestCliInstall.enable` | boolean | `true` | 未安装 CLI 时在 Wot UI 项目中提示一次安装建议 |
+| `wot-ui-intellisense.dataDir` | string | `""` | 可选：手动指定 open-wot `data` 目录（留空自动探测） |
 
 ## 📝 更新日志
 

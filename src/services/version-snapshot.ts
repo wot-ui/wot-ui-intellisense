@@ -12,7 +12,7 @@ export interface VersionSnapshot {
   /** 项目实际解析到的 wot-ui 版本（可能是 latest 或范围清洗后的值）。 */
   projectVersion: string;
   /** 当前文档数据来源。 */
-  source: 'builtin' | 'openwot';
+  source: 'builtin' | 'openwot' | 'cli';
   /** 实际使用的数据版本。 */
   dataVersion: string;
   /** 插件内置文档版本（同 family 的常量）。 */
@@ -32,6 +32,9 @@ function normalizeSemver(value: string | undefined | null): string | null {
 
 /** 数据来源单行描述，如 `open-wot 2.5.1（内置 2.5.1）` 或 `内置 2.4.0`。 */
 export function describeSource(snapshot: VersionSnapshot): string {
+  if (snapshot.source === 'cli') {
+    return `Open Wot CLI ${snapshot.dataVersion}（内置 ${snapshot.builtinVersion}）`;
+  }
   if (snapshot.source === 'openwot') {
     return `open-wot ${snapshot.dataVersion}（内置 ${snapshot.builtinVersion}）`;
   }

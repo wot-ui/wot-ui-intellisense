@@ -112,22 +112,27 @@ function globalCandidateDirs(): string[] {
   return dirs;
 }
 
+export interface InstalledCli {
+  version: string;
+  /** 命中的 @wot-ui/cli/package.json 绝对路径（仅用于展示/调试）。 */
+  path: string;
+}
+
 /**
- * 尽力探测用户已安装的 @wot-ui/cli 版本：
+ * 尽力探测用户已安装的 @wot-ui/cli（含版本与 package.json 路径）：
  * 1) 工作区内（含向上查找）node_modules
  * 2) 常见全局安装目录
- * 找不到返回 null（避免对纯内置数据用户打扰）。
+ * 找不到返回 null。
  */
-export function findInstalledCliVersion(): string | null {
+export function findInstalledCli(): InstalledCli | null {
   const roots = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
   for (const root of roots) {
     let dir = path.resolve(root);
     for (let depth = 0; depth < 64; depth++) {
-      const version = readVersionFromPackageJson(
-        path.join(dir, 'node_modules', '@wot-ui', 'cli', 'package.json')
-      );
+      const pkgPath = path.join(dir, 'node_modules', '@wot-ui', 'cli', 'package.json');
+      const version = readVersionFromPackageJson(pkgPath);
       if (version) {
-        return version;
+        return { version, path: pkgPath };
       }
       const parent = path.dirname(dir);
       if (parent === dir) {
@@ -138,14 +143,23 @@ export function findInstalledCliVersion(): string | null {
   }
 
   for (const base of globalCandidateDirs()) {
-    const version = readVersionFromPackageJson(
-      path.join(base, '@wot-ui', 'cli', 'package.json')
-    );
+    const pkgPath = path.join(base, '@wot-ui', 'cli', 'package.json');
+    const version = readVersionFromPackageJson(pkgPath);
     if (version) {
-      return version;
+      return { version, path: pkgPath };
     }
   }
   return null;
+}
+
+/**
+ * 尽力探测用户已安装的 @wot-ui/cli 版本：
+ * 1) 工作区内（含向上查找）node_modules
+ * 2) 常见全局安装目录
+ * 找不到返回 null（避免对纯内置数据用户打扰）。
+ */
+export function findInstalledCliVersion(): string | null {
+  return findInstalledCli()?.version ?? null;
 }
 
 function fetchLatestVersion(registry: string): Promise<string | undefined> {
