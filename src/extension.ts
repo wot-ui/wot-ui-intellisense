@@ -11,6 +11,8 @@ import { WotUIDiagnosticProvider } from './providers/diagnostics';
 import { checkCliUpdate, findInstalledCliVersion } from './services/update-check';
 import { registerInsertDemoCommand } from './commands/demo-insert';
 import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
+import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
+import { diffDatasets, formatDiffReport } from './services/version-diff';
 import {
   detectMcpConfigured,
   detectSkillInstalled,
@@ -201,6 +203,50 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
       await vscode.window.showInformationMessage(formatSnapshot(snapshot), { modal: true });
+    })
+  );
+
+  // 版本差异检查：对比两个版本快照（组件 / 属性 / 事件 / 插槽 / CSS 变量的增删改）
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.compareVersions', async () => {
+      const family = state.getActiveVersion();
+      if (!family || family === 'v1') {
+        vscode.window.showInformationMessage(
+          'Wot UI: 当前为 v1 / 未检测到版本，暂不支持版本差异检查（仅 v2 与 X 有多版本快照）'
+        );
+        return;
+      }
+      const kind = family === 'vx' ? 'vx' : 'v2';
+      const versions = listSnapshotVersions(kind).reverse();
+      if (versions.length < 2) {
+        vscode.window.showInformationMessage(
+          `Open Wot 数据目录中只有 ${versions.length} 个 ${kind} 版本快照，无法对比（安装/升级 @wot-ui/cli 可获得更多历史版本）`
+        );
+        return;
+      }
+      const from = await vscode.window.showQuickPick(versions, { placeHolder: '选择「基准版本」（from）' });
+      if (!from) {
+        return;
+      }
+      const to = await vscode.window.showQuickPick(
+        versions.filter((v) => v !== from),
+        { placeHolder: '选择「目标版本」（to）' }
+      );
+      if (!to) {
+        return;
+      }
+      const fromData = loadVersionSnapshot(kind, from);
+      const toData = loadVersionSnapshot(kind, to);
+      if (!fromData || !toData) {
+        vscode.window.showErrorMessage('Wot UI: 读取版本快照失败');
+        return;
+      }
+      const diff = diffDatasets(fromData, toData, from, to);
+      const document = await vscode.workspace.openTextDocument({
+        content: formatDiffReport(diff),
+        language: 'markdown',
+      });
+      await vscode.window.showTextDocument(document, { preview: true });
     })
   );
 

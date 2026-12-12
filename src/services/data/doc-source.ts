@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { gunzipSync } from 'zlib';
-import type { CssVarData, DemoData } from '../../types/component';
+import type { CssVarData, DemoData, EventData, PropData, SlotData } from '../../types/component';
+import type { SnapshotComponent, VersionDataset } from '../version-diff';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_NAME = '@wot-ui/cli';
@@ -381,4 +382,65 @@ export function createDocSource(options: {
     getDoc: (config) => builtinGetDoc(extensionPath, version, config),
     getExtras: () => null,
   };
+}
+
+/** 列出数据目录中可用的 v2 / X 版本快照（升序）。 */
+export function listSnapshotVersions(kind: 'v2' | 'vx'): string[] {
+  const dir = resolveOpenWotDataDir();
+  if (!dir) {
+    return [];
+  }
+  let files: string[];
+  try {
+    files = fs.readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const re = kind === 'v2' ? /^v(\d+\.\d+\.\d+)\.json(?:\.gz)?$/ : /^x-(\d+\.\d+\.\d+)\.json(?:\.gz)?$/;
+  const versions = new Set<string>();
+  for (const file of files) {
+    const match = file.match(re);
+    if (match) {
+      versions.add(match[1]);
+    }
+  }
+  return [...versions].sort(compareSemver);
+}
+
+/** 读取指定版本快照为可比较的数据集（组件 tag → props / events / slots / cssVars）。 */
+export function loadVersionSnapshot(kind: 'v2' | 'vx', version: string): VersionDataset | null {
+  const dir = resolveOpenWotDataDir();
+  if (!dir) {
+    return null;
+  }
+  const baseName = kind === 'v2' ? `v${version}` : `x-${version}`;
+  const parsed = readJsonMaybeGz(path.join(dir, baseName));
+  if (!parsed) {
+    return null;
+  }
+  const raw = parsed.data as {
+    components?: Array<{
+      tag?: string;
+      props?: PropData[];
+      events?: EventData[];
+      slots?: SlotData[];
+      cssVars?: CssVarData[];
+    }>;
+  };
+  if (!raw || !Array.isArray(raw.components)) {
+    return null;
+  }
+  const dataset: VersionDataset = new Map<string, SnapshotComponent>();
+  for (const component of raw.components) {
+    if (component && typeof component.tag === 'string') {
+      dataset.set(component.tag, {
+        tag: component.tag,
+        props: component.props ?? [],
+        events: component.events ?? [],
+        slots: component.slots ?? [],
+        cssVars: component.cssVars ?? [],
+      });
+    }
+  }
+  return dataset;
 }

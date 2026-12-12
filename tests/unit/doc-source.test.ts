@@ -7,7 +7,7 @@ import { installVscodeStub } from '../helpers/vscode-stub';
 
 const vscode = installVscodeStub();
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { createDocSource } = require('../../src/services/data/doc-source');
+const { createDocSource, listSnapshotVersions, loadVersionSnapshot } = require('../../src/services/data/doc-source');
 
 function tmp(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -245,4 +245,34 @@ test('open-wot 结构化 cssVars / demos 通过 getExtras 暴露', () => {
     projectVersion: '2.5.1',
   });
   assert.equal(builtin.getExtras({ tag: 'wd-button' }), null);
+});
+
+test('listSnapshotVersions / loadVersionSnapshot：列出并读取多版本快照', () => {
+  const project = makeProjectWithData(
+    {
+      'v2.4.0.json': {
+        version: '2.4.0',
+        components: [{ tag: 'wd-button', props: [{ name: 'type', type: 'string', description: '' }] }],
+      },
+      'v2.5.1.json': {
+        version: '2.5.1',
+        components: [
+          {
+            tag: 'wd-button',
+            props: [
+              { name: 'type', type: 'string', description: '' },
+              { name: 'round', type: 'boolean', description: '' },
+            ],
+          },
+        ],
+      },
+    },
+    { v2: { '2.4': '2.4.0', '2.5': '2.5.1' } }
+  );
+  setWorkspace(project);
+
+  assert.deepEqual(listSnapshotVersions('v2'), ['2.4.0', '2.5.1']);
+  const snapshot = loadVersionSnapshot('v2', '2.5.1');
+  assert.ok(snapshot);
+  assert.equal(snapshot.get('wd-button').props.length, 2);
 });

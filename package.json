@@ -38,6 +38,10 @@
         "title": "Wot UI: 版本信息"
       },
       {
+        "command": "wot-ui-intellisense.compareVersions",
+        "title": "Wot UI: 版本差异检查"
+      },
+      {
         "command": "wot-ui-intellisense.insertDemo",
         "title": "Wot UI: 插入组件示例"
       },
