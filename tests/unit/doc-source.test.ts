@@ -205,7 +205,7 @@ test('vx：项目 2.5.1 用 open-wot，项目 2.4.0 用内置', () => {
   assert.match(legacy.getDoc({ tag: 'wd-button', docSource: 'button' }, 'vx')!.doc, /BUILTIN X/);
 });
 
-test('open-wot 结构化 demos 通过 getExtras 暴露', () => {
+test('open-wot 结构化 cssVars / demos 通过 getExtras 暴露', () => {
   const extensionPath = makeExtension('v2', { button: '# BUILTIN Button' });
   const project = makeProjectWithData(
     {
@@ -215,6 +215,7 @@ test('open-wot 结构化 demos 通过 getExtras 暴露', () => {
           {
             tag: 'wd-button',
             doc: '# OPENWOT Button',
+            cssVars: [{ name: '--wot-button-bg', defaultValue: 'red', description: '背景' }],
             demos: [{ name: 'demo-1', title: '类型', description: '类型', code: '<wd-button />' }],
           },
         ],
@@ -231,6 +232,8 @@ test('open-wot 结构化 demos 通过 getExtras 暴露', () => {
     projectVersion: '2.5.1',
   });
   const extras = source.getExtras({ tag: 'wd-button' });
+  assert.ok(extras?.cssVars?.length);
+  assert.equal(extras!.cssVars![0].name, '--wot-button-bg');
   assert.ok(extras?.demos?.length);
   assert.equal(extras!.demos![0].code, '<wd-button />');
 

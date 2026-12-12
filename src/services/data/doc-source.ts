@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { gunzipSync } from 'zlib';
-import type { DemoData } from '../../types/component';
+import type { CssVarData, DemoData } from '../../types/component';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_NAME = '@wot-ui/cli';
@@ -26,8 +26,8 @@ export interface DocSource {
   /** 用于判断缓存是否需要重建（来源 + 版本 + 文件变更） */
   signature: string;
   getDoc(config: DocLookupConfig, version: LibraryVersion): ResolvedDoc | null;
-  /** 可选的结构化补充数据（demos），仅 open-wot 数据源提供。 */
-  getExtras(config: DocLookupConfig): { demos?: DemoData[] } | null;
+  /** 可选的结构化补充数据（cssVars / demos），仅 open-wot 数据源提供。 */
+  getExtras(config: DocLookupConfig): { cssVars?: CssVarData[]; demos?: DemoData[] } | null;
 }
 
 interface ParsedSemver {
@@ -169,7 +169,7 @@ function readJsonMaybeGz(basePath: string): { data: unknown; mtimeMs: number } |
 interface OpenWotDataset {
   version: string;
   mtimeMs: number;
-  byTag: Map<string, { tag: string; doc?: string; demos?: DemoData[] }>;
+  byTag: Map<string, { tag: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>;
 }
 
 const datasetCache = new Map<string, { mtimeMs: number; dataset: OpenWotDataset }>();
@@ -257,17 +257,18 @@ function loadOpenWotDataset(
   }
   const raw = parsed.data as {
     version?: string;
-    components?: Array<{ tag?: string; doc?: string; demos?: DemoData[] }>;
+    components?: Array<{ tag?: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>;
   };
   if (!raw || !Array.isArray(raw.components)) {
     return null;
   }
-  const byTag = new Map<string, { tag: string; doc?: string; demos?: DemoData[] }>();
+  const byTag = new Map<string, { tag: string; doc?: string; cssVars?: CssVarData[]; demos?: DemoData[] }>();
   for (const component of raw.components) {
     if (component && typeof component.tag === 'string') {
       byTag.set(component.tag, {
         tag: component.tag,
         doc: component.doc,
+        cssVars: component.cssVars,
         demos: component.demos,
       });
     }
@@ -365,7 +366,7 @@ export function createDocSource(options: {
         for (const tag of [`wd-${parseName}`, config.tag]) {
           const component = dataset.byTag.get(tag);
           if (component) {
-            return { demos: component.demos };
+            return { cssVars: component.cssVars, demos: component.demos };
           }
         }
         return null;
