@@ -14,7 +14,12 @@ import { registerInsertDemoCommand } from './commands/demo-insert';
 import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
 import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
 import type { ExternalDataset } from './services/data/cli-source';
-import { loadCliDataset, probeCliVersion, type CliDataset } from './services/data/cli-source';
+import {
+  loadCliDataset,
+  probeCliVersion,
+  supportsLibraryOption,
+  type CliDataset,
+} from './services/data/cli-source';
 import type { CssVarProvider } from './providers/css-var-provider';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
 import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
@@ -31,6 +36,8 @@ const RESYNC_DEBOUNCE_MS = 400;
 type DataSourceMode = 'auto' | 'cli' | 'builtin';
 /** workspaceState 键：记录用户是否同意使用 Open Wot CLI 数据（每项目一次）。 */
 const DATA_SOURCE_CONSENT_KEY = 'wotUiCli.dataSourceConsent';
+/** workspaceState 键：记录是否已提示过「CLI 无法提供当前组件线数据」的一次性提醒。 */
+const DATA_SOURCE_UNAVAILABLE_KEY = 'wotUiCli.dataUnavailableNotice';
 
 function readDataSourceMode(): DataSourceMode {
   const value = vscode.workspace
@@ -154,6 +161,39 @@ export async function activate(context: vscode.ExtensionContext) {
     return dataset;
   };
 
+  /** CLI 已安装但拿不到当前组件线数据时，一次性提示升级（避免静默回退让人困惑）。 */
+  const maybeWarnCliDataUnavailable = async (
+    family: 'v1' | 'v2' | 'vx',
+    cliVersion?: string
+  ): Promise<void> => {
+    if (family === 'v1' || cliDatasets.get(family as 'v2' | 'vx')) {
+      return;
+    }
+    if (context.workspaceState.get<boolean>(DATA_SOURCE_UNAVAILABLE_KEY, false)) {
+      return;
+    }
+    const version = cliVersion || findInstalledCliVersion() || '';
+    await context.workspaceState.update(DATA_SOURCE_UNAVAILABLE_KEY, true);
+    const upgradeCommand = 'npm install -g @wot-ui/cli@latest';
+    const reason =
+      family === 'vx'
+        ? '该版本不支持 X（uni-app x）数据'
+        : '未能读取组件数据（可能版本过旧，或不包含当前 wot-ui 版本）';
+    const choice = await vscode.window.showInformationMessage(
+      `检测到 Open Wot CLI${version ? ` v${version}` : ''}，但${reason}，已回退内置文档。升级 CLI 后可启用。`,
+      '复制升级命令',
+      '查看版本列表'
+    );
+    if (choice === '复制升级命令') {
+      await vscode.env.clipboard.writeText(upgradeCommand);
+      vscode.window.showInformationMessage(`已复制：${upgradeCommand}`);
+    } else if (choice === '查看版本列表') {
+      await vscode.env.openExternal(
+        vscode.Uri.parse('https://www.npmjs.com/package/@wot-ui/cli?activeTab=versions')
+      );
+    }
+  };
+
   /** 初始化结束后在后台执行：按数据源模式检测/询问，并在允许时改用 CLI 数据（不阻塞启动）。 */
   const setupCliDataSource = async (): Promise<void> => {
     const mode = readDataSourceMode();
@@ -173,6 +213,12 @@ export async function activate(context: vscode.ExtensionContext) {
     const installedVersion = (await probeCliVersion(root)) ?? findInstalledCliVersion();
     if (!installedVersion) {
       // 未安装：交给 checkCliUpdate 的一次性安装建议，不在这里打扰。
+      return;
+    }
+
+    // X（uni-app x）数据依赖 --library x；旧版 CLI 不支持时无法提供，直接提示升级。
+    if (family === 'vx' && !(await supportsLibraryOption(root))) {
+      await maybeWarnCliDataUnavailable(family, installedVersion);
       return;
     }
 
@@ -207,6 +253,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
     const dataset = await ensureCliDataset(family, projectVersion);
     if (!dataset) {
+      await maybeWarnCliDataUnavailable(family, installedVersion);
       return;
     }
     const current = state.getVersionSnapshot();
@@ -223,6 +270,9 @@ export async function activate(context: vscode.ExtensionContext) {
     const projectVersion = state.getVersionSnapshot()?.projectVersion;
     if (mode !== 'builtin' && family && family !== 'v1' && shouldUseCli()) {
       await ensureCliDataset(family, projectVersion);
+      if (!cliDatasets.get(family as 'v2' | 'vx')) {
+        await maybeWarnCliDataUnavailable(family);
+      }
     }
     await sync(true);
     cssVarProvider?.invalidate();
@@ -639,6 +689,12 @@ export async function activate(context: vscode.ExtensionContext) {
             await vscode.env.clipboard.writeText('npm install -g @wot-ui/cli@latest');
             vscode.window.showInformationMessage('已复制：npm install -g @wot-ui/cli@latest');
           }
+          return;
+        }
+        const activeFamily = state.getActiveVersion();
+        if (activeFamily === 'vx' && root && !(await supportsLibraryOption(root))) {
+          // 旧版 CLI 无 X 数据，切换也无意义，直接提示升级
+          await maybeWarnCliDataUnavailable('vx', installed);
           return;
         }
         await context.workspaceState.update(DATA_SOURCE_CONSENT_KEY, 'granted');

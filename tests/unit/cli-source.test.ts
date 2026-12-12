@@ -10,6 +10,7 @@ const {
   buildCliDataset,
   runWotCommand,
   loadCliDataset,
+  supportsLibraryOption,
 } = require('../../src/services/data/cli-source');
 
 function tmp(prefix: string): string {
@@ -89,4 +90,59 @@ test('loadCliDataset：命令不可用时静默返回 null', async () => {
     timeoutMs: 2000,
   });
   assert.equal(dataset, null);
+});
+
+test('loadCliDataset：旧版 CLI 不支持 --library 时，v2 去掉该参数重试成功', async () => {
+  const calls: string[] = [];
+  const runner = async (args: string[]) => {
+    calls.push(args.join(' '));
+    if (args.includes('--library')) {
+      return { code: 126, stdout: '', stderr: "error: unknown option '--library'" };
+    }
+    return {
+      code: 0,
+      stdout: JSON.stringify({ components: [{ tag: 'wd-button' }] }),
+      stderr: '',
+    };
+  };
+  const dataset = await loadCliDataset({
+    cwd: process.cwd(),
+    library: 'ui',
+    projectVersion: '2.5.1',
+    cliVersion: '1.1.0',
+    runner,
+  });
+  assert.ok(dataset);
+  assert.equal(dataset!.byTag.size, 1);
+  assert.equal(calls.length, 2, '应先带 --library 失败，再去掉重试');
+  assert.ok(!calls[1].includes('--library'), '第二次调用不应带 --library');
+});
+
+test('loadCliDataset：旧版 CLI 不支持 --library 时，X 直接返回 null（不误用经典数据）', async () => {
+  const runner = async () => ({
+    code: 126,
+    stdout: '',
+    stderr: "error: unknown option '--library'",
+  });
+  const dataset = await loadCliDataset({
+    cwd: process.cwd(),
+    library: 'x',
+    projectVersion: '2.5.1',
+    runner,
+  });
+  assert.equal(dataset, null);
+});
+
+test('supportsLibraryOption：根据 list --help 判断是否支持 --library', async () => {
+  const withLib = await supportsLibraryOption(process.cwd(), {
+    command: `fake-with-lib-${Math.random()}`,
+    runner: async () => ({ code: 0, stdout: 'Options:\n  --format <f>\n  --library <ui|x>', stderr: '' }),
+  });
+  assert.equal(withLib, true);
+
+  const withoutLib = await supportsLibraryOption(process.cwd(), {
+    command: `fake-without-lib-${Math.random()}`,
+    runner: async () => ({ code: 0, stdout: 'Options:\n  --format <f>\n  --version <v>', stderr: '' }),
+  });
+  assert.equal(withoutLib, false);
 });

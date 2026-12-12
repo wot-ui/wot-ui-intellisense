@@ -36,13 +36,15 @@ export interface CliDataset extends ExternalDataset {
   library: WotLibrary;
 }
 
-interface RunResult {
+export interface WotRunResult {
   code: number;
   stdout: string;
   stderr: string;
   /** 进程级别的错误标记（如 ENOENT / timeout），普通非零退出则留空。 */
   spawnError?: string;
 }
+
+export type Runner = (args: string[]) => Promise<WotRunResult>;
 
 /** 参数按需加引号，兼容含空格的绝对路径（如 node.exe）。 */
 function quoteArg(value: string): string {
@@ -62,7 +64,7 @@ function quoteArg(value: string): string {
 export function runWotCommand(
   args: string[],
   options: { cwd: string; command?: string; timeoutMs?: number; maxBufferBytes?: number }
-): Promise<RunResult> {
+): Promise<WotRunResult> {
   const command = options.command && options.command.trim() ? options.command.trim() : 'wot';
   const line = [command, ...args].map(quoteArg).join(' ');
   const timeoutMs = options.timeoutMs ?? 8000;
@@ -230,10 +232,10 @@ export function buildCliDataset(
 }
 
 /** 探测本机可用的 wot CLI 版本（`wot -V`），不可用时返回 null。 */
-export async function probeCliVersion(cwd: string): Promise<string | null> {
+export async function probeCliVersion(cwd: string, command?: string): Promise<string | null> {
   const result = await runWotCommand(['-V'], {
     cwd,
-    command: resolveWotCommand(cwd),
+    command: command ?? resolveWotCommand(cwd),
     timeoutMs: 2000,
   });
   if (result.code !== 0) {
@@ -243,9 +245,46 @@ export async function probeCliVersion(cwd: string): Promise<string | null> {
   return match ? match[1] : null;
 }
 
+const librarySupportCache = new Map<string, boolean>();
+
+/**
+ * 判断当前 CLI 的 `list` 是否支持 `--library`（X / uni-app x 数据必需）。
+ * 旧版 CLI（如 1.1.0）没有该参数，X 数据无法获取，应提示升级。
+ */
+export async function supportsLibraryOption(
+  cwd: string,
+  options?: { command?: string; runner?: Runner }
+): Promise<boolean> {
+  const command = options?.command ?? resolveWotCommand(cwd);
+  const cached = librarySupportCache.get(command);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const runner =
+    options?.runner ??
+    ((args: string[]) => runWotCommand(args, { cwd, command, timeoutMs: 3000 }));
+  const result = await runner(['list', '--help']);
+  const text = `${result.stdout}\n${result.stderr}`.toLowerCase();
+  const supported = result.code === 0 && text.includes('--library');
+  librarySupportCache.set(command, supported);
+  return supported;
+}
+
+function looksLikeUnknownLibrary(result: WotRunResult): boolean {
+  const text = `${result.stderr}\n${result.stdout}`.toLowerCase();
+  return (
+    text.includes('--library') &&
+    (text.includes('unknown option') || text.includes('unknown argument') || text.includes('unknown flag'))
+  );
+}
+
 /**
  * 调用 `wot list --format json` 拉取全量组件数据并构建数据集。
- * 未安装 / 超时 / 输出非法 / 命令不支持时返回 null（上层静默回退）。
+ * 未安装 / 超时 / 输出非法 / 命令不支持时返回 null（上层回退）。
+ *
+ * 兼容性：旧版 CLI 没有 `--library` 参数。此时
+ * - v2（ui）：去掉 `--library` 重试一次（旧 CLI 默认就是经典 v2 数据）；
+ * - X（x）：直接返回 null（旧 CLI 无 X 数据，绝不能退回经典数据以免误导）。
  */
 export async function loadCliDataset(options: {
   cwd: string;
@@ -254,16 +293,32 @@ export async function loadCliDataset(options: {
   cliVersion?: string;
   command?: string;
   timeoutMs?: number;
+  runner?: Runner;
 }): Promise<CliDataset | null> {
-  const args = ['list', '--format', 'json', '--library', options.library];
-  if (options.projectVersion && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(options.projectVersion)) {
-    args.push('--version', options.projectVersion);
+  const command = options.command ?? resolveWotCommand(options.cwd);
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const runner =
+    options.runner ?? ((args: string[]) => runWotCommand(args, { cwd: options.cwd, command, timeoutMs }));
+
+  const baseArgs = ['list', '--format', 'json'];
+  const versionArgs =
+    options.projectVersion && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(options.projectVersion)
+      ? ['--version', options.projectVersion]
+      : [];
+  const buildArgs = (withLibrary: boolean): string[] =>
+    withLibrary
+      ? [...baseArgs, '--library', options.library, ...versionArgs]
+      : [...baseArgs, ...versionArgs];
+
+  let result = await runner(buildArgs(true));
+  if (result.code !== 0) {
+    if (looksLikeUnknownLibrary(result)) {
+      if (options.library === 'x') {
+        return null;
+      }
+      result = await runner(buildArgs(false));
+    }
   }
-  const result = await runWotCommand(args, {
-    cwd: options.cwd,
-    command: options.command ?? resolveWotCommand(options.cwd),
-    timeoutMs: options.timeoutMs ?? 8000,
-  });
   if (result.code !== 0 || !result.stdout.trim()) {
     return null;
   }
