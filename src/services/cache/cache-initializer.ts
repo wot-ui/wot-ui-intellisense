@@ -6,6 +6,12 @@ import { COMPONENT_MAP as V1_COMPONENT_MAP, packageVersion as v1PackageVersion }
 import { COMPONENT_MAP as V2_COMPONENT_MAP, packageVersion as v2PackageVersion } from '../../version_comp_map/v2';
 import { COMPONENT_MAP as VX_COMPONENT_MAP, packageVersion as vxPackageVersion } from '../../version_comp_map/vx';
 
+/** 一次缓存初始化解析到的数据来源信息，供上层（状态栏 / 版本信息）展示。 */
+export interface InitializeResult {
+  source: 'builtin' | 'openwot';
+  dataVersion: string;
+  builtinVersion: string;
+}
 
 /**
  * 缓存初始化器
@@ -27,7 +33,7 @@ export class CacheInitializer {
     version: 'v1' | 'v2' | 'vx',
     onProgress?: (done: number, total: number) => void,
     projectVersion?: string
-  ): Promise<void> {
+  ): Promise<InitializeResult> {
     const componentMap = version === 'v2' ? V2_COMPONENT_MAP : version === 'vx' ? VX_COMPONENT_MAP : V1_COMPONENT_MAP;
     const packageVersion = version === 'v2' ? v2PackageVersion : version === 'vx' ? vxPackageVersion : v1PackageVersion;
 
@@ -38,11 +44,16 @@ export class CacheInitializer {
       builtinPackageVersion: packageVersion,
       projectVersion,
     });
+    const result: InitializeResult = {
+      source: docSource.kind,
+      dataVersion: docSource.dataVersion,
+      builtinVersion: packageVersion,
+    };
 
     // 缓存存在且来源签名一致、上次构建完整，才跳过；否则重建
     if (!this.cacheManager.needsRebuild(version, docSource.signature)) {
       console.log(`[CacheInitializer] ${version} 缓存已是最新（${docSource.kind} ${docSource.dataVersion}），跳过初始化`);
-      return;
+      return result;
     }
 
     console.log(`[CacheInitializer] 开始初始化 ${version} 缓存（来源=${docSource.kind}, 数据版本=${docSource.dataVersion}）...`);
@@ -96,5 +107,6 @@ export class CacheInitializer {
     });
 
     console.log(`[CacheInitializer] ${version} 缓存初始化完成: ${savedCount}/${componentMap.length}`);
+    return result;
   }
 }

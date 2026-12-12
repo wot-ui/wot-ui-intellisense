@@ -28,11 +28,12 @@ export class WotUIStatusBar {
     this.item.show();
   }
 
-  setReady(version: string, packageVersion?: string): void {
+  setReady(version: string, packageVersion?: string, sourceDetail?: string): void {
     const versionText = displayVersion(version);
     const suffix = packageVersion && packageVersion !== 'latest' ? ` ${packageVersion}` : '';
     this.item.text = `$(check) Wot UI ${versionText}${suffix}`;
-    this.item.tooltip = `Wot UI IntelliSense 就绪（${versionText}${suffix}），点击刷新组件缓存`;
+    const source = sourceDetail ? `\n数据：${sourceDetail}` : '';
+    this.item.tooltip = `Wot UI IntelliSense 就绪（${versionText}${suffix}）${source}\n点击刷新组件缓存`;
     this.item.show();
   }
 

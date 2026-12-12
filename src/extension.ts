@@ -4,12 +4,13 @@ import * as path from 'path';
 import { registerAll } from './providers/index';
 import { WotUIVersionDetector } from './services/detector/version-detector';
 import { ComponentCacheManager } from './services/cache/cache-manager';
-import { CacheInitializer } from './services/cache/cache-initializer';
+import { CacheInitializer, type InitializeResult } from './services/cache/cache-initializer';
 import { ExtensionState } from './services/state';
 import { WotUIStatusBar } from './services/status-bar';
 import { WotUIDiagnosticProvider } from './providers/diagnostics';
 import { checkCliUpdate, findInstalledCliVersion } from './services/update-check';
 import { registerInsertDemoCommand } from './commands/demo-insert';
+import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
 import {
   detectMcpConfigured,
   detectSkillInstalled,
@@ -37,6 +38,33 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(statusBar);
 
   registerInsertDemoCommand(context, cacheManager);
+
+  /** 记录最近一次数据源快照，并在「数据版本」变化时提示（D-lite）。 */
+  const applySnapshot = (
+    info: { version: 'v1' | 'v2' | 'vx'; packageVersion: string },
+    result: InitializeResult
+  ): VersionSnapshot => {
+    const prev = state.getVersionSnapshot();
+    const snapshot: VersionSnapshot = {
+      family: info.version,
+      projectVersion: info.packageVersion,
+      source: result.source,
+      dataVersion: result.dataVersion,
+      builtinVersion: result.builtinVersion,
+    };
+    state.setVersionSnapshot(snapshot);
+    if (
+      prev &&
+      prev.dataVersion &&
+      result.source === 'openwot' &&
+      prev.dataVersion !== result.dataVersion
+    ) {
+      void vscode.window.showInformationMessage(
+        `Open Wot 数据已更新至 ${result.dataVersion}，已重建组件缓存`
+      );
+    }
+    return snapshot;
+  };
 
   let syncing: Promise<void> | null = null;
 
@@ -81,11 +109,12 @@ export async function activate(context: vscode.ExtensionContext) {
         if (forceRebuild) {
           cacheManager.clearVersionCache(info.version);
         }
-        await initializer.initialize(
+        const result = await initializer.initialize(
           info.version,
           retry ? (done, total) => statusBar.setProgress(done, total) : undefined,
           info.packageVersion
         );
+        const snapshot = applySnapshot(info, result);
 
         state.setActiveVersion(info.version);
         if (usedFallback) {
@@ -93,7 +122,7 @@ export async function activate(context: vscode.ExtensionContext) {
           // 仍用兜底版本建立缓存，后续若出现 wd-* 标签，hover/补全依旧可用。
           statusBar.setUnknown();
         } else if (retry || versionChanged) {
-          statusBar.setReady(info.version, info.packageVersion);
+          statusBar.setReady(info.version, info.packageVersion, describeSource(snapshot));
         }
         console.log(`✅ Wot UI 就绪: ${info.version}${info.packageVersion ? ` ${info.packageVersion}` : ''}`);
       } catch (error) {
@@ -132,9 +161,10 @@ export async function activate(context: vscode.ExtensionContext) {
     try {
       const changed = state.getActiveVersion() !== info.version;
       state.setActiveVersion(info.version);
-      await initializer.initialize(info.version, undefined, info.packageVersion);
+      const result = await initializer.initialize(info.version, undefined, info.packageVersion);
+      const snapshot = applySnapshot(info, result);
       if (changed) {
-        statusBar.setReady(info.version, info.packageVersion);
+        statusBar.setReady(info.version, info.packageVersion, describeSource(snapshot));
       }
     } catch (error) {
       console.error('[wot-ui-intellisense] 按文件解析版本失败:', error);
@@ -159,6 +189,18 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('wot-ui-intellisense.refreshComponents', async () => {
       await sync(true);
       vscode.window.showInformationMessage('Wot UI IntelliSense: 组件缓存已刷新');
+    })
+  );
+
+  // 版本信息：展示「项目 wot-ui × 文档数据 × 内置文档」三方版本与漂移提示（D-lite）
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.openVersionInfo', async () => {
+      const snapshot = state.getVersionSnapshot();
+      if (!snapshot) {
+        vscode.window.showInformationMessage('Wot UI: 尚未检测到版本信息');
+        return;
+      }
+      await vscode.window.showInformationMessage(formatSnapshot(snapshot), { modal: true });
     })
   );
 
