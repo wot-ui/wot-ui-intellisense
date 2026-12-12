@@ -236,7 +236,7 @@ export async function probeCliVersion(cwd: string, command?: string): Promise<st
   const result = await runWotCommand(['-V'], {
     cwd,
     command: command ?? resolveWotCommand(cwd),
-    timeoutMs: 2000,
+    timeoutMs: 3000,
   });
   if (result.code !== 0) {
     return null;

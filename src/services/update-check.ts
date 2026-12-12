@@ -4,6 +4,7 @@ import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
 import { WotUIVersionDetector } from './detector/version-detector';
+import { probeCliVersion } from './data/cli-source';
 import { packageVersion as v1PackageVersion } from '../version_comp_map/v1';
 import { packageVersion as v2PackageVersion } from '../version_comp_map/v2';
 import { packageVersion as vxPackageVersion } from '../version_comp_map/vx';
@@ -104,8 +105,18 @@ function globalCandidateDirs(): string[] {
   if (appData) {
     dirs.push(path.join(appData, 'npm', 'node_modules'));
   }
+  // Volta 管理的全局包不在普通 npm 目录：包体在 tools/image/packages（及 tools/shared），
+  // 可执行 shim 在 Volta\bin。这里补上包体目录，才能识别 Volta 安装的 @wot-ui/cli。
+  const localAppData = process.env.LOCALAPPDATA;
+  if (localAppData) {
+    dirs.push(
+      path.join(localAppData, 'Volta', 'tools', 'image', 'packages'),
+      path.join(localAppData, 'Volta', 'tools', 'shared')
+    );
+  }
   dirs.push(
     path.join(os.homedir(), '.npm-global', 'lib', 'node_modules'),
+    path.join(os.homedir(), '.volta', 'tools', 'image', 'packages'),
     '/usr/local/lib/node_modules',
     '/usr/lib/node_modules'
   );
@@ -282,7 +293,10 @@ async function maybeSuggestCliInstall(context: vscode.ExtensionContext): Promise
  * 全程异步、静默失败、24h 内不重复请求、同一新版本只提醒一次。
  */
 export async function checkCliUpdate(context: vscode.ExtensionContext): Promise<void> {
-  const installedVersion = findInstalledCliVersion();
+  // 用命令（`wot -V`）优先探测，兼容 Volta / pnpm 等非标准全局目录；
+  // 命令不可用再回退到目录扫描。这样与「数据源检测」保持一致。
+  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const installedVersion = (root ? await probeCliVersion(root) : null) ?? findInstalledCliVersion();
   if (!installedVersion) {
     // 没装：在 wot-ui 项目里最多提示一次安装建议
     if (!isSuggestInstallDisabled()) {

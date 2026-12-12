@@ -58,7 +58,9 @@ test('findInstalledCliVersion：monorepo 向上查找命中根 node_modules', ()
 
 test('findInstalledCliVersion：未安装时返回 null', () => {
   const savedAppData = process.env.APPDATA;
+  const savedLocalAppData = process.env.LOCALAPPDATA;
   process.env.APPDATA = tmp('wot-empty-appdata-');
+  process.env.LOCALAPPDATA = tmp('wot-empty-localappdata-');
   try {
     const project = tmp('wot-no-cli-');
     fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ dependencies: { '@wot-ui/ui': '^2.5.1' } }));
@@ -70,6 +72,50 @@ test('findInstalledCliVersion：未安装时返回 null', () => {
       delete process.env.APPDATA;
     } else {
       process.env.APPDATA = savedAppData;
+    }
+    if (savedLocalAppData === undefined) {
+      delete process.env.LOCALAPPDATA;
+    } else {
+      process.env.LOCALAPPDATA = savedLocalAppData;
+    }
+  }
+});
+
+test('findInstalledCli：识别 Volta 全局安装（tools/image/packages）', () => {
+  const savedAppData = process.env.APPDATA;
+  const savedLocalAppData = process.env.LOCALAPPDATA;
+  const local = tmp('wot-volta-local-');
+  process.env.APPDATA = tmp('wot-volta-appdata-');
+  process.env.LOCALAPPDATA = local;
+  try {
+    const pkgPath = path.join(
+      local,
+      'Volta',
+      'tools',
+      'image',
+      'packages',
+      '@wot-ui',
+      'cli',
+      'package.json'
+    );
+    fs.mkdirSync(path.dirname(pkgPath), { recursive: true });
+    fs.writeFileSync(pkgPath, JSON.stringify({ name: '@wot-ui/cli', version: '1.3.1' }));
+    vscode.workspace.workspaceFolders = [{ uri: { fsPath: tmp('wot-volta-ws-') } }];
+
+    const info = findInstalledCli();
+    assert.ok(info);
+    assert.equal(info!.version, '1.3.1');
+    assert.match(info!.path, /Volta[\\/]tools[\\/]image[\\/]packages/);
+  } finally {
+    if (savedAppData === undefined) {
+      delete process.env.APPDATA;
+    } else {
+      process.env.APPDATA = savedAppData;
+    }
+    if (savedLocalAppData === undefined) {
+      delete process.env.LOCALAPPDATA;
+    } else {
+      process.env.LOCALAPPDATA = savedLocalAppData;
     }
   }
 });
