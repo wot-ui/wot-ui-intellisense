@@ -10,8 +10,6 @@ export interface ComponentData {
   methods?: HookMethodData[];
   externalClasses?: ExternalClassData[];
   dataStructures?: DataStructure[];
-  /** CSS 变量（来自 open-wot 数据；内置文档暂无）。 */
-  cssVars?: CssVarData[];
   /** 示例代码（来自 open-wot 数据；内置文档暂无）。 */
   demos?: DemoData[];
   documentation: string;
@@ -57,13 +55,6 @@ export interface DataStructure {
     description: string;
     version?: string;
   }>;
-}
-
-export interface CssVarData {
-  name: string;
-  defaultValue?: string;
-  description: string;
-  token?: string;
 }
 
 export interface DemoData {

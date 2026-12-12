@@ -69,11 +69,8 @@ export class CacheInitializer {
           );
 
           if (componentData) {
-            // 合并 open-wot 提供的结构化补充数据（cssVars / demos）
+            // 合并 open-wot 提供的结构化补充数据（demos）
             const extras = docSource.getExtras(config);
-            if (extras?.cssVars?.length) {
-              componentData.cssVars = extras.cssVars;
-            }
             if (extras?.demos?.length) {
               componentData.demos = extras.demos;
             }

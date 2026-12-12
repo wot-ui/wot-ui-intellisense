@@ -1,7 +1,5 @@
 import * as vscode from "vscode";
 import { WotUIProvider } from "./wot-ui-provider";
-import { CssVarProvider } from "./css-var-provider";
-import { ComponentCacheManager } from "../services/cache/cache-manager";
 
 /**
  * 注册 Wot UI 插件功能
@@ -39,15 +37,6 @@ export async function registerAll(context: vscode.ExtensionContext) {
     // 注册悬停提供者
     context.subscriptions.push(
       vscode.languages.registerHoverProvider(selector, wotUIProvider)
-    );
-
-    // CSS 变量（来自 open-wot cssVars）：hover + 补全
-    const cssVarProvider = new CssVarProvider(ComponentCacheManager.getInstance(context));
-    context.subscriptions.push(
-      vscode.languages.registerCompletionItemProvider(selector, cssVarProvider, "-")
-    );
-    context.subscriptions.push(
-      vscode.languages.registerHoverProvider(selector, cssVarProvider)
     );
 
     console.log("✅ Wot UI 提供者注册完成");
