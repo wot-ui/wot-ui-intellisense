@@ -42,6 +42,10 @@
         "title": "Wot UI: 版本差异检查"
       },
       {
+        "command": "wot-ui-intellisense.openWotDoctor",
+        "title": "Wot UI: Open Wot 诊断（wot doctor）"
+      },
+      {
         "command": "wot-ui-intellisense.insertDemo",
         "title": "Wot UI: 插入组件示例"
       },

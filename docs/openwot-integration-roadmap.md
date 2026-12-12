@@ -20,7 +20,7 @@
 - [x] C1 一键接入 Open Wot（`wot agent init`，复制/终端打开命令）
 - [x] C2 MCP 配置状态检查
 - [x] C3 Skills/Instructions 安装状态
-- [ ] C4 `wot doctor` 结果可视化
+- [x] C4 `wot doctor` 结果可视化（「Wot UI: Open Wot 诊断」命令，运行 `wot doctor --format json` 并渲染为 Markdown 报告）
 
 ## D. 版本与一致性
 - [x] D1 三方版本对齐（状态栏 tooltip 显示数据来源 + 「Wot UI: 版本信息」命令，含漂移提示）

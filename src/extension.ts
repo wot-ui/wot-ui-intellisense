@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { exec } from 'child_process';
 import { registerAll } from './providers/index';
 import { WotUIVersionDetector } from './services/detector/version-detector';
 import { ComponentCacheManager } from './services/cache/cache-manager';
@@ -13,6 +14,7 @@ import { registerInsertDemoCommand } from './commands/demo-insert';
 import { describeSource, formatSnapshot, type VersionSnapshot } from './services/version-snapshot';
 import { listSnapshotVersions, loadVersionSnapshot } from './services/data/doc-source';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
+import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
 import {
   detectMcpConfigured,
   detectSkillInstalled,
@@ -25,6 +27,28 @@ const RESYNC_DEBOUNCE_MS = 400;
 
 function readEnabled(): boolean {
   return vscode.workspace.getConfiguration(CONFIG_SECTION).get<boolean>('enable', true) ?? true;
+}
+
+/** 在项目目录执行 wot CLI（使用本地安装的 @wot-ui/cli，不联网、不全局安装）。 */
+function runWot(
+  cwd: string,
+  args: string
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    exec(
+      `npx --no-install wot ${args}`,
+      { cwd, timeout: 20000, maxBuffer: 4 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        const code =
+          error && typeof (error as { code?: unknown }).code === 'number'
+            ? (error as { code: number }).code
+            : error
+              ? 1
+              : 0;
+        resolve({ code, stdout: String(stdout ?? ''), stderr: String(stderr ?? '') });
+      }
+    );
+  });
 }
 
 export async function activate(context: vscode.ExtensionContext) {
@@ -247,6 +271,46 @@ export async function activate(context: vscode.ExtensionContext) {
         language: 'markdown',
       });
       await vscode.window.showTextDocument(document, { preview: true });
+    })
+  );
+
+  // Open Wot 诊断（wot doctor）结果可视化
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.openWotDoctor', async () => {
+      const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!root) {
+        vscode.window.showInformationMessage('Wot UI: 未打开工作区，无法运行 wot doctor');
+        return;
+      }
+      if (!findInstalledCliVersion()) {
+        const choice = await vscode.window.showInformationMessage(
+          '未检测到 @wot-ui/cli，无法运行 wot doctor。是否接入 Open Wot？',
+          '接入 Open Wot',
+          '查看文档'
+        );
+        if (choice === '接入 Open Wot') {
+          await vscode.commands.executeCommand('wot-ui-intellisense.setupOpenWot');
+        } else if (choice === '查看文档') {
+          await vscode.env.openExternal(vscode.Uri.parse('https://github.com/wot-ui/open-wot'));
+        }
+        return;
+      }
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Wot UI: 正在运行 wot doctor…' },
+        async () => {
+          const result = await runWot(root, 'doctor --format json');
+          const report = parseDoctorReport(result.stdout);
+          let content: string;
+          if (report) {
+            content = formatDoctorMarkdown(report);
+          } else {
+            const raw = (result.stdout || result.stderr || '').slice(0, 20000);
+            content = `# Wot UI Doctor\n\n未能解析 wot doctor 输出，以下为原始输出：\n\n\`\`\`\n${raw}\n\`\`\``;
+          }
+          const document = await vscode.workspace.openTextDocument({ content, language: 'markdown' });
+          await vscode.window.showTextDocument(document, { preview: true });
+        }
+      );
     })
   );
 
