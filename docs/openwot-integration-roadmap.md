@@ -4,7 +4,7 @@
 > 说明：基于已接入的 open-wot 数据源中间件（`src/services/data/doc-source.ts`）继续扩展。
 
 ## A. 数据能力（用上 open-wot 的 demos 等字段）
-- [x] A1 CSS 变量：补全 + hover（兼容 v2 `--wot-*` 与 vx 驼峰+token 两种形态；v2.5.x 数据缺 cssVars 待作者修复，其余版本已生效）
+- [x] A1 CSS 变量：补全 + hover（兼容 v2 `--wot-*` 与 vx 驼峰+token 两种形态；open-wot v1.3.1 已修复 v2.5.x 的 cssVars，全版本生效）
 - [x] A2 Demo 示例：命令/hover 一键插入示例（数据来自 open-wot `demos`）
 - [ ] A3 组件文档中心（Webview/TreeView 浏览 + 搜索）
 - [ ] A4 设计 Token 浏览面板
