@@ -18,6 +18,7 @@ import { WOT_CLI, getCliVersion, runDoctor, supportsLibraryOption } from './serv
 import type { CssVarProvider } from './providers/css-var-provider';
 import { diffDatasets, formatDiffReport } from './services/version-diff';
 import { parseDoctorReport, formatDoctorMarkdown } from './services/open-wot-doctor';
+import { clearComponentCaches, resetCliState } from './services/reset-state';
 import {
   detectMcpConfigured,
   detectSkillInstalled,
@@ -683,6 +684,32 @@ export async function activate(context: vscode.ExtensionContext) {
       vscode.window.showInformationMessage(
         `数据源已切换为「${dataSourceModeLabel(picked.value)}」${snap ? `（${describeSource(snap)}）` : ''}`
       );
+    })
+  );
+
+  // 重置缓存与提示状态：清掉授权/已提醒记录 + 组件缓存，并重新检测数据源
+  context.subscriptions.push(
+    vscode.commands.registerCommand('wot-ui-intellisense.resetState', async () => {
+      const choice = await vscode.window.showWarningMessage(
+        '将重置以下内容并重建组件缓存：\n' +
+          '• 数据源授权与“已提醒”记录（更新 / 安装建议 / 不支持 X）\n' +
+          '• v1 / v2 / vx 组件缓存\n\n' +
+          '重置后会重新检测数据源，可能会重新弹出授权或升级提示。',
+        { modal: true },
+        '重置并重建'
+      );
+      if (choice !== '重置并重建') {
+        return;
+      }
+      await resetCliState(context.globalState, context.workspaceState);
+      cliDatasets.clear();
+      clearComponentCaches(cacheManager);
+      cssVarProvider?.invalidate();
+      await sync(true);
+      void setupCliDataSource().catch((error) =>
+        console.error('[wot-ui-intellisense] 重置后重建数据源失败:', error)
+      );
+      vscode.window.showInformationMessage('Wot UI: 已重置缓存与提示记录，正在重新检测数据源');
     })
   );
 

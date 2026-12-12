@@ -60,6 +60,10 @@
       {
         "command": "wot-ui-intellisense.switchDataSource",
         "title": "Wot UI: 切换数据源"
+      },
+      {
+        "command": "wot-ui-intellisense.resetState",
+        "title": "Wot UI: 重置缓存与提示状态"
       }
     ],
     "languages": [
