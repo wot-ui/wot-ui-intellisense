@@ -4,7 +4,7 @@ import * as https from 'https';
 import * as os from 'os';
 import * as path from 'path';
 import { WotUIVersionDetector } from './detector/version-detector';
-import { getCliVersion } from './wot-cli';
+import { getCliVersion, supportsLibraryOption } from './wot-cli';
 import { packageVersion as v1PackageVersion } from '../version_comp_map/v1';
 import { packageVersion as v2PackageVersion } from '../version_comp_map/v2';
 import { packageVersion as vxPackageVersion } from '../version_comp_map/vx';
@@ -289,6 +289,25 @@ async function maybeSuggestCliInstall(context: vscode.ExtensionContext): Promise
 }
 
 /**
+ * X 项目 + 旧版 CLI（不支持 --library）：数据侧会给出更明确的“不支持 X，请升级”提示，
+ * 这里不再重复弹通用“有新版本”，避免同一个意思弹两次。
+ */
+async function cliCannotServeXData(root?: string): Promise<boolean> {
+  if (!root) {
+    return false;
+  }
+  try {
+    const info = await WotUIVersionDetector.getInstance().getVersionInfo();
+    if (info.version !== 'vx') {
+      return false;
+    }
+    return !(await supportsLibraryOption(root));
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 激活时调用：若检测到本地安装了 @wot-ui/cli，且 npm 上有更新，弹一次提醒。
  * 全程异步、静默失败、24h 内不重复请求、同一新版本只提醒一次。
  */
@@ -331,6 +350,17 @@ export async function checkCliUpdate(context: vscode.ExtensionContext): Promise<
     return;
   }
   if (state.notifiedVersion === latestVersion) {
+    return;
+  }
+
+  // X + 旧 CLI：把提示交给数据源侧（更具体），这里只记录避免下次重复。
+  if (await cliCannotServeXData(root)) {
+    await context.globalState.update(STATE_KEY, {
+      ...state,
+      checkedAt: now,
+      latestVersion,
+      notifiedVersion: latestVersion,
+    });
     return;
   }
 

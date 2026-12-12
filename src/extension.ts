@@ -134,12 +134,15 @@ export async function activate(context: vscode.ExtensionContext) {
     return dataset;
   };
 
-  /** CLI 已安装但拿不到当前组件线数据时，一次性提示升级（避免静默回退让人困惑）。 */
+  /**
+   * 「X 线 + 旧版 CLI（无 --library）」时一次性提示升级。
+   * 仅处理 X：v2 有 --library 兼容重试 + 通用更新提示，无需在此重复弹窗。
+   */
   const maybeWarnCliDataUnavailable = async (
     family: 'v1' | 'v2' | 'vx',
     cliVersion?: string
   ): Promise<void> => {
-    if (family === 'v1' || cliDatasets.get(family as 'v2' | 'vx')) {
+    if (family !== 'vx' || cliDatasets.get('vx')) {
       return;
     }
     if (context.workspaceState.get<boolean>(DATA_SOURCE_UNAVAILABLE_KEY, false)) {
@@ -148,12 +151,8 @@ export async function activate(context: vscode.ExtensionContext) {
     const version = cliVersion || findInstalledCliVersion() || '';
     await context.workspaceState.update(DATA_SOURCE_UNAVAILABLE_KEY, true);
     const upgradeCommand = 'npm install -g @wot-ui/cli@latest';
-    const reason =
-      family === 'vx'
-        ? '该版本不支持 X（uni-app x）数据'
-        : '未能读取组件数据（可能版本过旧，或不包含当前 wot-ui 版本）';
     const choice = await vscode.window.showInformationMessage(
-      `检测到 Open Wot CLI${version ? ` v${version}` : ''}，但${reason}，已回退内置文档。升级 CLI 后可启用。`,
+      `检测到 Open Wot CLI${version ? ` v${version}` : ''}，但该版本不支持 X（uni-app x）数据，已回退内置文档。升级 CLI 后可启用。`,
       '复制升级命令',
       '查看版本列表'
     );
