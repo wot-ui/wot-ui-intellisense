@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { CACHE_SCHEMA_VERSION, ComponentCacheManager } from '../cache/cache-manager';
 import { MarkdownParser } from '../parsers/MarkdownParser';
-import { createDocSource } from '../data/doc-source';
+import { createDocSource, resolveComponentsForDataset } from '../data/doc-source';
 import type { ExternalDataset } from '../data/cli-source';
 import { COMPONENT_MAP as V1_COMPONENT_MAP, packageVersion as v1PackageVersion } from '../../version_comp_map/v1';
 import { COMPONENT_MAP as V2_COMPONENT_MAP, packageVersion as v2PackageVersion } from '../../version_comp_map/v2';
@@ -36,10 +36,16 @@ export class CacheInitializer {
     projectVersion?: string,
     options?: { externalDataset?: ExternalDataset | null; preferBuiltinOnly?: boolean }
   ): Promise<InitializeResult> {
-    const componentMap = version === 'v2' ? V2_COMPONENT_MAP : version === 'vx' ? VX_COMPONENT_MAP : V1_COMPONENT_MAP;
+    const baseMap = (
+      version === 'v2' ? V2_COMPONENT_MAP : version === 'vx' ? VX_COMPONENT_MAP : V1_COMPONENT_MAP
+    ) as Array<{ tag: string; docSource?: string; isHook?: boolean; headingAliases?: string[] }>;
+    // CLI 模式下按数据集裁剪组件清单，保证「展示对应版本」，避免该版本不存在的组件。
+    const componentMap = options?.externalDataset
+      ? resolveComponentsForDataset(baseMap, options.externalDataset)
+      : baseMap;
     const packageVersion = version === 'v2' ? v2PackageVersion : version === 'vx' ? vxPackageVersion : v1PackageVersion;
 
-    // 数据来源中间件：优先已安装的 open-wot 数据，否则内置 md
+    // 数据来源中间件：优先已安装的 CLI 数据，否则内置 md
     const docSource = createDocSource({
       extensionPath: this.extensionPath,
       version,

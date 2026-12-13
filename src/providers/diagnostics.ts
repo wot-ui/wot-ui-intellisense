@@ -3,6 +3,7 @@ import { ComponentCacheManager } from '../services/cache/cache-manager';
 import { ExtensionState } from '../services/state';
 import { camelToKebab } from '../utils/new_index';
 import { closestMatch } from '../utils/did-you-mean';
+import { resolveDocumentFamily } from '../utils/resolve-doc-version';
 
 const DIAG_SOURCE = 'Wot UI IntelliSense';
 const CONFIG_SECTION = 'wot-ui-intellisense';
@@ -12,6 +13,9 @@ const COMPONENT_LANGUAGES = new Set(['vue', 'html', 'uvue']);
 const GLOBAL_ATTRIBUTES = new Set([
   'class', 'style', 'id', 'key', 'ref', 'slot', 'is', 'part', 'role', 'tabindex',
   'title', 'lang', 'dir', 'hidden', 'draggable', 'contenteditable',
+  // uni-app / 小程序常用全局属性，避免被误报为未知属性
+  'hover-class', 'hover-start-time', 'hover-stay-time', 'hover-stop-propagation',
+  'hover-image-scale', 'hover-scale', 'show-menu-by-longpress',
 ]);
 
 function isGlobalAttribute(name: string): boolean {
@@ -83,8 +87,12 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
     if (!this.isDiagnosticsEnabled()) {
       return [];
     }
-    const version = state.getActiveVersion();
+    const version = resolveDocumentFamily(document);
     if (!version) {
+      return [];
+    }
+    // 该组件线缓存尚未就绪（monorepo 下非当前文件常见）：跳过，避免误判为「未知组件」。
+    if (this.cacheManager.getCachedComponents(version).length === 0) {
       return [];
     }
 

@@ -27,8 +27,18 @@ test('WOT_CLI.listArgs：集中生成 list 参数（含/不含 --library、精�
     '--format',
     'json',
   ]);
-  // 非精确版本不加 --version
+  // latest 显式传给 CLI（避免无参时混入告警文本）
   assert.deepEqual(WOT_CLI.listArgs({ library: 'ui', version: 'latest' }), [
+    'list',
+    '--format',
+    'json',
+    '--library',
+    'ui',
+    '--version',
+    'latest',
+  ]);
+  // 非精确、非 latest 的版本不加 --version
+  assert.deepEqual(WOT_CLI.listArgs({ library: 'ui', version: 'v2.5' }), [
     'list',
     '--format',
     'json',

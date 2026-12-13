@@ -18,7 +18,9 @@ export class HoverBuilder {
   constructor(componentName: string, version: string, baseUri?: vscode.Uri) {
     this.markdown = new vscode.MarkdownString();
     this.markdown.isTrusted = true;
-    this.markdown.supportHtml = true;
+    // 不渲染原始 HTML：正文可能来自 CLI 文档，关闭 HTML 以降低注入风险。
+    // isTrusted 仍保留，用于内部「查看详情 / 插入示例」的 command: 链接。
+    this.markdown.supportHtml = false;
     this.markdown.supportThemeIcons = true;
     if (baseUri) {
       // 末尾补 / 视为目录，否则 MarkdownString 会按“文件”解析相对路径

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { installVscodeStub } from '../helpers/vscode-stub';
+import { installVscodeStub, FakeDocument } from '../helpers/vscode-stub';
 
 installVscodeStub();
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -90,5 +90,60 @@ test('补全：无 --wot- 前缀返回空', async () => {
     line: 0,
     character: line.length,
   });
+  assert.equal(items.length, 0);
+});
+
+async function setupVx() {
+  const extensionPath = fs.mkdtempSync(path.join(os.tmpdir(), 'wot-cssvar-vx-'));
+  const cacheManager = ComponentCacheManager.getInstance({ extensionPath });
+  await cacheManager.saveComponentData('vx', 'button', {
+    name: 'button',
+    version: 'vx',
+    documentation: '按钮',
+    lastUpdated: 0,
+    cssVars: [
+      { name: 'buttonDangerBg', token: 'button-danger-bg', defaultValue: '#F00', description: '危险背景' },
+      { name: 'buttonPrimaryBg', token: 'button-primary-bg', defaultValue: '#0F0', description: '主色背景' },
+    ],
+  });
+  const state = ExtensionState.getInstance();
+  state.setEnabled(true);
+  state.setDetecting(false);
+  state.setActiveVersion('vx');
+  return new CssVarProvider(cacheManager);
+}
+
+function labelOf(item: any): string {
+  return typeof item.label === 'string' ? item.label : item.label?.label;
+}
+
+test('vx：:theme-vars 对象内补全驼峰主题变量', async () => {
+  const provider = await setupVx();
+  const text = ':theme-vars="{ button';
+  const doc = new FakeDocument(text, { languageId: 'vue' });
+  const items: any[] = provider.provideCompletionItems(doc, { line: 0, character: text.length });
+  const labels = items.map(labelOf);
+  assert.ok(labels.includes('buttonDangerBg'), `应包含 danger: ${labels.join(',')}`);
+  assert.ok(labels.includes('buttonPrimaryBg'), `应包含 primary: ${labels.join(',')}`);
+});
+
+test('vx：:theme-vars 内 hover 显示主题变量信息', async () => {
+  const provider = await setupVx();
+  const text = `:theme-vars="{ buttonDangerBg: '#f00' }"`;
+  const doc = new FakeDocument(text, { languageId: 'vue' });
+  const idx = text.indexOf('buttonDangerBg') + 2;
+  const hover: any = provider.provideHover(doc, { line: 0, character: idx });
+  assert.ok(hover, '应有 hover');
+  const s = String(hover.contents.value);
+  assert.match(s, /buttonDangerBg/);
+  assert.match(s, /--wot-button-danger-bg/);
+  assert.match(s, /危险背景/);
+});
+
+test('vx：非 theme-vars 上下文不触发驼峰补全', async () => {
+  const provider = await setupVx();
+  const text = 'const buttonDangerBg = 1';
+  const doc = new FakeDocument(text, { languageId: 'vue' });
+  const items = provider.provideCompletionItems(doc, { line: 0, character: text.length });
   assert.equal(items.length, 0);
 });

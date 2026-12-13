@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCssVarIndex,
+  buildThemeVarIndex,
   suggestCssVars,
+  suggestThemeVars,
   lookupCssVar,
   resolveCssVarName,
 } from '../../src/services/css-var-index';
@@ -77,4 +79,24 @@ test('suggestCssVars：按前缀过滤并排序', () => {
 test('空 cssVars 不影响索引', () => {
   const index = buildCssVarIndex([{ name: 'x', version: 'v2', documentation: '', lastUpdated: 0 }]);
   assert.equal(index.size, 0);
+});
+
+test('buildThemeVarIndex：仅收录 X 的驼峰 themeVar，跳过 v2 的 --wot-*', () => {
+  const index = buildThemeVarIndex(components);
+  assert.equal(index.size, 1, '只有 vx 的驼峰变量进入主题变量索引');
+  assert.ok(index.has('actionSheetActionBg'));
+  const entry = index.get('actionSheetActionBg')![0];
+  assert.equal(entry.component, 'action-sheet');
+  assert.equal(entry.cssName, '--wot-action-sheet-action-bg');
+  assert.equal(entry.token, 'action-sheet-action-bg');
+});
+
+test('suggestThemeVars：按驼峰前缀（大小写不敏感）过滤', () => {
+  const index = buildThemeVarIndex(components);
+  assert.deepEqual(
+    suggestThemeVars(index, 'actionSheet').map((v) => v.name),
+    ['actionSheetActionBg']
+  );
+  assert.equal(suggestThemeVars(index, 'actionsheet').length, 1);
+  assert.equal(suggestThemeVars(index, 'button').length, 0);
 });

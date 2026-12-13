@@ -112,3 +112,53 @@ test('loadCliDataset：旧版 CLI 不支持 --library 时，X 直接返回 null�
   assert.equal(dataset, null);
 });
 
+test('loadCliDataset：精确版本数据缺失时回退 latest，并标注版本 latest', async () => {
+  const calls: string[] = [];
+  const runner = async (args: string[]) => {
+    calls.push(args.join(' '));
+    if (args.includes('2.9.9')) {
+      return { code: 126, stdout: '', stderr: 'Data file not found for v2.9.9' };
+    }
+    return {
+      code: 0,
+      stdout: JSON.stringify({ components: [{ tag: 'wd-button' }] }),
+      stderr: '',
+    };
+  };
+  const dataset = await loadCliDataset({
+    cwd: process.cwd(),
+    library: 'ui',
+    projectVersion: '2.9.9',
+    cliVersion: '1.3.1',
+    runner,
+  });
+  assert.ok(dataset);
+  assert.equal(dataset!.version, 'latest', '精确版本不可用时数据版本应标注为 latest');
+  assert.equal(calls.length, 2, '应先请求精确版本失败，再回退 latest');
+  assert.ok(calls[0].includes('--version 2.9.9'), '首次应请求精确版本');
+  assert.ok(calls[1].includes('--version latest'), '回退应显式请求 latest');
+});
+
+test('loadCliDataset：非精确版本直接用 latest（单次调用）', async () => {
+  const calls: string[] = [];
+  const runner = async (args: string[]) => {
+    calls.push(args.join(' '));
+    return {
+      code: 0,
+      stdout: JSON.stringify({ components: [{ tag: 'wd-button' }] }),
+      stderr: '',
+    };
+  };
+  const dataset = await loadCliDataset({
+    cwd: process.cwd(),
+    library: 'ui',
+    projectVersion: '^2.0.0',
+    cliVersion: '1.3.1',
+    runner,
+  });
+  assert.ok(dataset);
+  assert.equal(dataset!.version, 'latest');
+  assert.equal(calls.length, 1, '非精确版本不应先请求原值');
+  assert.ok(calls[0].includes('--version latest'));
+});
+

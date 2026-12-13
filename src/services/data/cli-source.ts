@@ -1,5 +1,5 @@
 import type { CssVarData, DemoData } from '../../types/component';
-import { getComponentsJson, type Runner, type WotLibrary } from '../wot-cli';
+import { getComponentsJson, isExactVersion, type Runner, type WotLibrary } from '../wot-cli';
 
 export type { WotLibrary } from '../wot-cli';
 
@@ -153,14 +153,26 @@ export async function loadCliDataset(options: {
   timeoutMs?: number;
   runner?: Runner;
 }): Promise<CliDataset | null> {
-  const stdout = await getComponentsJson({
-    cwd: options.cwd,
-    library: options.library,
-    version: options.projectVersion,
-    command: options.command,
-    timeoutMs: options.timeoutMs,
-    runner: options.runner,
-  });
+  const exact = options.projectVersion && isExactVersion(options.projectVersion)
+    ? options.projectVersion
+    : undefined;
+  const fetch = (version: string | undefined): Promise<string | null> =>
+    getComponentsJson({
+      cwd: options.cwd,
+      library: options.library,
+      version,
+      command: options.command,
+      timeoutMs: options.timeoutMs,
+      runner: options.runner,
+    });
+
+  // 优先级：精确版本可用 → 用该版本；否则退回 latest。
+  let usedLatest = false;
+  let stdout = exact ? await fetch(exact) : null;
+  if (!stdout) {
+    usedLatest = true;
+    stdout = await fetch('latest');
+  }
   if (!stdout) {
     return null;
   }
@@ -169,7 +181,7 @@ export async function loadCliDataset(options: {
     return null;
   }
   return buildCliDataset(components, {
-    version: options.projectVersion ?? 'unknown',
+    version: usedLatest ? 'latest' : (exact as string),
     cliVersion: options.cliVersion ?? '',
     library: options.library,
   });

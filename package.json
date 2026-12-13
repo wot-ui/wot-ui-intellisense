@@ -126,7 +126,7 @@
         "wot-ui-intellisense.suggestCliInstall.enable": {
           "type": "boolean",
           "default": true,
-          "description": "在 Wot UI 项目中未检测到 Open Wot CLI 时，提示一次安装建议（每个项目仅一次）"
+          "description": "在 Wot UI（v2/vx）项目中未检测到 Open Wot CLI 时，提示安装建议（点「不再提示」后不再打扰）"
         },
         "wot-ui-intellisense.dataSource.mode": {
           "type": "string",
@@ -137,7 +137,7 @@
           ],
           "enumDescriptions": [
             "默认先用内置数据；检测到 Open Wot CLI 时询问并改用其数据（不阻塞启动）",
-            "直接读取本地已安装的 @wot-ui/cli 数据（与项目 wot-ui 版本一致）",
+            "直接读取本地已安装的 @wot-ui/cli 数据（优先对应项目版本，否则最新）",
             "完全离线，仅使用插件内置数据"
           ],
           "default": "auto",
@@ -149,7 +149,11 @@
   "capabilities": {
     "virtualWorkspaces": true,
     "untrustedWorkspaces": {
-      "supported": true
+      "supported": "limited",
+      "description": "受限（未信任）模式下禁用 Open Wot CLI，仅使用内置数据，避免执行工作区内可能被篡改的 wot 可执行文件。",
+      "restrictedConfigurations": [
+        "wot-ui-intellisense.dataSource.mode"
+      ]
     }
   },
   "scripts": {
@@ -175,7 +179,6 @@
     "@commitlint/config-conventional": "^20.3.0",
     "@types/mocha": "^10.0.10",
     "@types/node": "20.x",
-    "@types/turndown": "^5.0.5",
     "@types/vscode": "^1.99.0",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
@@ -195,12 +198,5 @@
   },
   "volta": {
     "node": "22.17.0"
-  },
-  "dependencies": {
-    "@joplin/turndown-plugin-gfm": "^1.0.63",
-    "@truto/turndown-plugin-gfm": "^1.0.2",
-    "@types/cheerio": "^0.22.35",
-    "cheerio": "^1.1.2",
-    "turndown": "^7.2.1"
   }
 }

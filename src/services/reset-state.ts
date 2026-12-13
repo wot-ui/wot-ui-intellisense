@@ -21,6 +21,7 @@ export const RESET_WORKSPACE_KEYS = [
   'wotUiCli.installSuggestionShown',
   'wotUiCli.dataSourceConsent',
   'wotUiCli.dataUnavailableNotice',
+  'wotUiCli.loadFailedNotice',
 ] as const;
 
 /** 清空所有与 CLI 数据源/提示相关的状态键（下次激活会重新检测与提示）。 */

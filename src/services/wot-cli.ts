@@ -69,8 +69,9 @@ export const WOT_CLI = {
     if (options.includeLibrary !== false && options.library) {
       args.push('--library', options.library);
     }
-    if (isExactVersion(options.version)) {
-      args.push('--version', options.version as string);
+    // 精确版本或显式 latest 都传给 CLI；无版本时交给 CLI 自行判断。
+    if (options.version && (isExactVersion(options.version) || options.version === 'latest')) {
+      args.push('--version', options.version);
     }
     return args;
   },

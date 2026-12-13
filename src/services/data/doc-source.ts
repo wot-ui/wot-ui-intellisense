@@ -8,6 +8,8 @@ export type LibraryVersion = 'v1' | 'v2' | 'vx';
 export interface DocLookupConfig {
   tag: string;
   docSource?: string;
+  /** 是否为 Hooks（useXxx）。CLI 组件列表不含 hooks，其文档始终来自内置。 */
+  isHook?: boolean;
 }
 
 export interface ResolvedDoc {
@@ -76,7 +78,8 @@ function createExternalSource(
       if (found?.component.doc) {
         return { doc: found.component.doc, docFile: found.parseName };
       }
-      return builtinGetDoc(extensionPath, version, config);
+      // hooks 不在 CLI 组件列表里，文档仍回退内置；普通组件缺失则视为「该版本没有」，不再回退内置。
+      return config.isHook ? builtinGetDoc(extensionPath, version, config) : null;
     },
     getExtras: (config) => {
       const found = resolveComponent(config);
@@ -86,6 +89,53 @@ function createExternalSource(
       return { cssVars: found.component.cssVars, demos: found.component.demos };
     },
   };
+}
+
+/**
+ * 组件配置的最小结构（与 version_comp_map 的 ComponentConfig 结构兼容）。
+ */
+export interface ComponentConfigLike {
+  tag: string;
+  docSource?: string;
+  isHook?: boolean;
+}
+
+/**
+ * 依据 CLI 数据集裁剪组件清单，用于「展示对应版本」：
+ * - 保留能在数据集中解析到文档的组件（含 docSource 别名，如 wd-col/wd-row → wd-layout）；
+ * - 保留 hooks（数据集不含 hooks，文档来自内置）；
+ * - 数据集里有、映射未收录的新组件补进来（docSource 取 tag 去掉 wd- 前缀）。
+ * 这样旧版本项目不会出现该版本不存在的组件，也不依赖回退最新内置。
+ */
+export function resolveComponentsForDataset<T extends ComponentConfigLike>(
+  base: T[],
+  dataset: ExternalDataset
+): T[] {
+  const has = (parseName: string, tag: string): boolean =>
+    dataset.byTag.has(`wd-${parseName}`) || dataset.byTag.has(tag);
+  const kept: T[] = [];
+  const covered = new Set<string>();
+  for (const config of base) {
+    if (config.isHook) {
+      kept.push(config);
+      continue;
+    }
+    const parseName = config.docSource || config.tag.replace(/^wd-/, '');
+    if (has(parseName, config.tag)) {
+      kept.push(config);
+      covered.add(parseName);
+      covered.add(config.tag);
+    }
+  }
+  for (const tag of dataset.byTag.keys()) {
+    const docSource = tag.replace(/^wd-/, '');
+    if (!covered.has(tag) && !covered.has(docSource)) {
+      kept.push({ tag, docSource, isHook: false } as T);
+      covered.add(tag);
+      covered.add(docSource);
+    }
+  }
+  return kept;
 }
 
 /**

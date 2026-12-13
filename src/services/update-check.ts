@@ -5,9 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { WotUIVersionDetector } from './detector/version-detector';
 import { getCliVersion, supportsLibraryOption } from './wot-cli';
-import { packageVersion as v1PackageVersion } from '../version_comp_map/v1';
-import { packageVersion as v2PackageVersion } from '../version_comp_map/v2';
-import { packageVersion as vxPackageVersion } from '../version_comp_map/vx';
+import { isWorkspaceTrusted } from '../utils/trust';
 
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const PACKAGE_NAME = '@wot-ui/cli';
@@ -60,31 +58,6 @@ export function isNewerVersion(latest: string, installed: string): boolean {
     return true;
   }
   return false;
-}
-
-/** 内置文档版本是否落后于项目安装的 wot-ui 版本（无法解析时视为不落后，避免打扰）。 */
-function isBuiltinBehind(builtinVersion: string, projectVersion: string): boolean {
-  const builtin = parseSemver(builtinVersion);
-  const project = parseSemver(projectVersion);
-  if (!builtin || !project) {
-    return false;
-  }
-  for (const key of ['major', 'minor', 'patch'] as const) {
-    if (builtin[key] !== project[key]) {
-      return builtin[key] < project[key];
-    }
-  }
-  return false;
-}
-
-function getBuiltinPackageVersion(version: 'v1' | 'v2' | 'vx'): string {
-  if (version === 'v1') {
-    return v1PackageVersion;
-  }
-  if (version === 'vx') {
-    return vxPackageVersion;
-  }
-  return v2PackageVersion;
 }
 
 function readVersionFromPackageJson(pkgPath: string): string | null {
@@ -245,8 +218,8 @@ function isWotProject(): boolean {
 }
 
 /**
- * 未安装 CLI 时，在 wot-ui 项目里只提示一次，推荐安装 Open Wot。
- * 用 workspaceState 按项目记录，已提示过则不再打扰。
+ * 未安装 CLI 时，在 wot-ui 项目（v2/vx）里提示安装 Open Wot。
+ * 每次检测到未安装都会提示；用户点「不再提示」后按项目记住，不再打扰。
  */
 async function maybeSuggestCliInstall(context: vscode.ExtensionContext): Promise<void> {
   if (context.workspaceState.get<boolean>(SUGGEST_STATE_KEY, false)) {
@@ -256,28 +229,21 @@ async function maybeSuggestCliInstall(context: vscode.ExtensionContext): Promise
     return;
   }
 
-  // 仅在"内置数据落后于项目 wot-ui 版本"时才建议；v1 无 open-wot 数据，不推荐。
   let projectVersion = '';
   try {
     const info = await WotUIVersionDetector.getInstance().getVersionInfo();
+    // v1（wot-design-uni）已稳定、基本不再维护，插件恒用内置文档，无需推荐 CLI。
     if (info.version === 'v1') {
       return;
     }
-    const builtinVersion = getBuiltinPackageVersion(info.version);
     projectVersion = info.packageVersion;
-    if (!isBuiltinBehind(builtinVersion, projectVersion)) {
-      return;
-    }
   } catch {
     return;
   }
 
-  // 先落标记，保证同一项目只弹一次（无论用户是否点了按钮）
-  await context.workspaceState.update(SUGGEST_STATE_KEY, true);
-
   const installCommand = `npm install -g ${PACKAGE_NAME}@latest`;
   const choice = await vscode.window.showInformationMessage(
-    `检测到项目使用 wot-ui ${projectVersion}，内置文档较旧。建议安装 Open Wot CLI 获取最新组件数据与 AI 开发支持。`,
+    `检测到项目使用 wot-ui${projectVersion ? ` ${projectVersion}` : ''}，建议安装 Open Wot CLI 获取与项目版本一致的组件数据与 AI 开发支持。`,
     '复制安装命令',
     '不再提示'
   );
@@ -285,6 +251,9 @@ async function maybeSuggestCliInstall(context: vscode.ExtensionContext): Promise
   if (choice === '复制安装命令') {
     await vscode.env.clipboard.writeText(installCommand);
     vscode.window.showInformationMessage(`已复制：${installCommand}`);
+  } else if (choice === '不再提示') {
+    // 仅当用户明确选择「不再提示」时才永久抑制（按项目记忆）。
+    await context.workspaceState.update(SUGGEST_STATE_KEY, true);
   }
 }
 
@@ -312,6 +281,10 @@ async function cliCannotServeXData(root?: string): Promise<boolean> {
  * 全程异步、静默失败、24h 内不重复请求、同一新版本只提醒一次。
  */
 export async function checkCliUpdate(context: vscode.ExtensionContext): Promise<void> {
+  // 受限工作区：不探测、不执行工作区内的 CLI（避免预授权代码执行）。
+  if (!isWorkspaceTrusted()) {
+    return;
+  }
   // 用命令（`wot -V`）优先探测，兼容 Volta / pnpm 等非标准全局目录；
   // 命令不可用再回退到目录扫描。这样与「数据源检测」保持一致。
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;

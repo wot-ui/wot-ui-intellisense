@@ -36,6 +36,7 @@ test('CacheInitializer：使用外部 CLI 数据集，来源标记为 cli 且合
     [
       {
         tag: 'wd-button',
+        doc: '# CLI Button',
         cssVars: [
           { name: '--wot-button-primary-bg', defaultValue: '$primary-6', description: '主类型背景色' },
         ],

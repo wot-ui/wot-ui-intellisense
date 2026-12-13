@@ -52,3 +52,10 @@ test('v2 同时保留 table-col 与 table-column（兼容新旧）', () => {
   assert.ok(tags.includes('wd-table-col'));
   assert.ok(tags.includes('wd-table-column'));
 });
+
+test('v2 收录真实布局组件 wd-layout（与 CLI 数据一致），同时保留 wd-row/wd-col', () => {
+  const tags = V2_MAP.map((c) => c.tag);
+  assert.ok(tags.includes('wd-layout'), 'wd-layout 应存在（CLI 的真实 tag）');
+  assert.ok(tags.includes('wd-row'));
+  assert.ok(tags.includes('wd-col'));
+});

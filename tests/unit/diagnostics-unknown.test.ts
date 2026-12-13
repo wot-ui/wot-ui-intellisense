@@ -57,3 +57,12 @@ test('未知组件标签被提示', async () => {
   const messages = provider.computeDiagnostics(doc).map((d: any) => d.message);
   assert.ok(messages.some((m: string) => m.includes('未知组件') && m.includes('wd-notreal')), messages.join(' | '));
 });
+
+test('uni-app 常见全局属性（hover-class 等）不被误报为未知属性', async () => {
+  const provider = await setup();
+  const doc = new FakeDocument(
+    '<wd-button type="primary" hover-class="btn-hover" hover-start-time="20" hover-stay-time="70" hover-stop-propagation></wd-button>'
+  );
+  const messages = provider.computeDiagnostics(doc).map((d: any) => d.message);
+  assert.equal(messages.length, 0, `不应有诊断: ${messages.join(' | ')}`);
+});

@@ -10,10 +10,7 @@ export interface ComponentConfig {
   hookName?: string; // Hooks 函数名（如 useToast）
 }
 
-// 文档基础URL配置
-// export const DOC_BASE_URL = 'https://wot-ui.cn/component/';
-// 先用本地开发文档解析，后续再切换回线上正式文档
-export const DOC_BASE_URL = 'http://localhost:4173/component/';
+// 文档基础URL配置（真实文档地址统一由 src/config/doc-config.ts 维护）
 export const packageVersion = '1.14.0';
 // 组件映射表
 export const COMPONENT_MAP: ComponentConfig[] = [

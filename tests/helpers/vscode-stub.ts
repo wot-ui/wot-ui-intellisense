@@ -106,6 +106,7 @@ export const vscodeStub: any = {
     file: (fsPath: string) => ({ fsPath }),
   },
   workspace: {
+    isTrusted: true,
     workspaceFolders: undefined as any,
     textDocuments: [] as any[],
     getConfiguration: () => ({ get: (_key?: string, defaultValue?: unknown) => defaultValue }),
