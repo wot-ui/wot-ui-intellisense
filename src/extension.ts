@@ -562,13 +562,19 @@ export async function activate(context: vscode.ExtensionContext) {
             dataset?.byTag.get(`wd-${docFile}`) ?? dataset?.byTag.get(docFile);
           if (cliComponent?.doc) {
             try {
-              const tmpDir = path.join(os.tmpdir(), 'wot-ui-intellisense-doc');
-              fs.mkdirSync(tmpDir, { recursive: true });
-              const safe = `${version}-${docFile}-${snapshot.dataVersion}`.replace(
-                /[^A-Za-z0-9._-]+/g,
-                '_'
+              // 用「版本/数据版本」子目录隔离不同数据，但文件保留原始名（如 bar-code.md），
+              // 让标签页标题与内置文档保持一致，用户更熟悉。
+              const versionSegment = String(version).replace(/[^A-Za-z0-9._-]+/g, '_');
+              const dataSegment = String(snapshot.dataVersion).replace(/[^A-Za-z0-9._-]+/g, '_');
+              const tmpDir = path.join(
+                os.tmpdir(),
+                'wot-ui-intellisense-doc',
+                versionSegment,
+                dataSegment
               );
-              const tmpFile = path.join(tmpDir, `${safe}.md`);
+              fs.mkdirSync(tmpDir, { recursive: true });
+              const safeDocFile = String(docFile).replace(/[^A-Za-z0-9._-]+/g, '_');
+              const tmpFile = path.join(tmpDir, `${safeDocFile}.md`);
               fs.writeFileSync(tmpFile, cliComponent.doc, 'utf-8');
               const tmpUri = vscode.Uri.file(tmpFile);
               try {

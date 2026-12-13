@@ -101,7 +101,11 @@ test('resolveComponentsForDataset：按数据集裁剪组件、保留 hooks、�
   ];
   // 模拟旧版本数据集：有 button / layout，没有 bar-code，另有映射未收录的新组件。
   const dataset = buildCliDataset(
-    [{ tag: 'wd-button' }, { tag: 'wd-layout' }, { tag: 'wd-new-thing' }],
+    [
+      { tag: 'wd-button', doc: '# Button' },
+      { tag: 'wd-layout', doc: '# Layout' },
+      { tag: 'wd-new-thing', doc: '# New' },
+    ],
     { version: '2.0.0', cliVersion: '1.3.1', library: 'ui' }
   );
 
@@ -121,4 +125,27 @@ test('resolveComponentsForDataset：按数据集裁剪组件、保留 hooks、�
   assert.ok(added, '数据集里映射未收录的新组件应补入');
   assert.equal(added!.docSource, 'new-thing');
   assert.equal(added!.isHook, false);
+});
+
+test('resolveComponentsForDataset：无 doc 的内部组件既不补入也不保留', () => {
+  const base = [
+    { tag: 'wd-button' },
+    { tag: 'wd-internal', docSource: 'internal' },
+  ];
+  // 模拟 X 数据集：wd-portal-host 是没有独立文档的内部宿主组件。
+  const dataset = buildCliDataset(
+    [
+      { tag: 'wd-button', doc: '# Button' },
+      { tag: 'wd-portal-host' }, // 无 doc
+      { tag: 'wd-internal' }, // 无 doc，但 base 里有映射
+    ],
+    { version: '2.5.1', cliVersion: '1.3.1', library: 'x' }
+  );
+
+  const result = resolveComponentsForDataset(base, dataset) as Array<{ tag: string }>;
+  const tags = result.map((item) => item.tag);
+
+  assert.ok(tags.includes('wd-button'), '有 doc 的组件应保留');
+  assert.ok(!tags.includes('wd-portal-host'), '无 doc 的新组件不应补入');
+  assert.ok(!tags.includes('wd-internal'), '无 doc 的已映射组件不应保留');
 });

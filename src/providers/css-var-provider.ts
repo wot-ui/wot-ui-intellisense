@@ -94,6 +94,30 @@ export class CssVarProvider implements vscode.HoverProvider, vscode.CompletionIt
     return match ? match[0] : '';
   }
 
+  /**
+   * 是否处于 `theme-vars` 对象的「键名」位置（而非值位置）。
+   * 用于避免在输入颜色/数值等值时也弹出主题变量补全。
+   */
+  private isAtThemeVarKeyPosition(
+    document: vscode.TextDocument,
+    position: vscode.Position
+  ): boolean {
+    if (!this.isInsideThemeVars(document, position)) {
+      return false;
+    }
+    const before = document.getText(new vscode.Range(new vscode.Position(0, 0), position));
+    let segmentStart = 0;
+    for (let i = before.length - 1; i >= 0; i--) {
+      const ch = before[i];
+      if (ch === '{' || ch === ',' || ch === '\n') {
+        segmentStart = i + 1;
+        break;
+      }
+    }
+    // 当前键片段内若已出现 ':'，说明光标在值位置。
+    return !before.slice(segmentStart).includes(':');
+  }
+
   provideHover(document: vscode.TextDocument, position: vscode.Position): vscode.Hover | null {
     const state = ExtensionState.getInstance();
     if (!state.isEnabled() || state.isDetecting()) {
@@ -191,8 +215,8 @@ export class CssVarProvider implements vscode.HoverProvider, vscode.CompletionIt
       return [];
     }
 
-    // X：`:theme-vars` 对象内补全驼峰主题变量名
-    if (version === 'vx' && this.isInsideThemeVars(document, position)) {
+    // X：`:theme-vars` 对象内补全驼峰主题变量名（仅在键名位置，值位置不打扰）
+    if (version === 'vx' && this.isAtThemeVarKeyPosition(document, position)) {
       const prefix = this.currentWordPrefix(document, position);
       return suggestThemeVars(this.getThemeIndex(version), prefix).map(({ name, entry }) => {
         const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Property);

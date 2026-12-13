@@ -48,7 +48,8 @@ function builtinGetDoc(
 /**
  * 以外部数据集（CLI）为文档来源的 DocSource：
  * - 优先用数据集里的 doc（open-wot 原生 Markdown）解析组件；
- * - 数据集缺该组件时回退内置 md，保证极端情况下仍可用；
+ * - hooks 不在 CLI 组件列表里，文档始终回退内置 md；
+ * - 普通组件在该数据集里缺失时返回 null（视为「该版本没有」，不再回退内置）；
  * - cssVars / demos 通过 getExtras 暴露，供 CacheInitializer 合并。
  */
 function createExternalSource(
@@ -111,8 +112,11 @@ export function resolveComponentsForDataset<T extends ComponentConfigLike>(
   base: T[],
   dataset: ExternalDataset
 ): T[] {
-  const has = (parseName: string, tag: string): boolean =>
-    dataset.byTag.has(`wd-${parseName}`) || dataset.byTag.has(tag);
+  // 必须以「有 doc」为准：只有能解析文档的组件才会进缓存，否则会让整批缓存永远 complete=false、反复重建。
+  const hasDoc = (parseName: string, tag: string): boolean => {
+    const component = dataset.byTag.get(`wd-${parseName}`) || dataset.byTag.get(tag);
+    return !!component?.doc;
+  };
   const kept: T[] = [];
   const covered = new Set<string>();
   for (const config of base) {
@@ -121,13 +125,17 @@ export function resolveComponentsForDataset<T extends ComponentConfigLike>(
       continue;
     }
     const parseName = config.docSource || config.tag.replace(/^wd-/, '');
-    if (has(parseName, config.tag)) {
+    if (hasDoc(parseName, config.tag)) {
       kept.push(config);
       covered.add(parseName);
       covered.add(config.tag);
     }
   }
-  for (const tag of dataset.byTag.keys()) {
+  for (const [tag, component] of dataset.byTag) {
+    // 数据集里无文档的（如内部组件 wd-portal-host）不补入，避免缓存永远不完整。
+    if (!component.doc) {
+      continue;
+    }
     const docSource = tag.replace(/^wd-/, '');
     if (!covered.has(tag) && !covered.has(docSource)) {
       kept.push({ tag, docSource, isHook: false } as T);
