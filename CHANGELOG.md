@@ -1,6 +1,17 @@
 # 更新日志 
 
 
+### [0.0.9](https://github.com/wot-ui/wot-ui-intellisense/compare/v0.0.8...v0.0.9) (2026-12-13)
+
+### ✨ Features | 新功能
+
+* 接入 Open Wot 数据源：优先使用 `@wot-ui/cli`（`wot`）提供的组件文档、示例与 CSS 变量，按项目版本严格对齐（精确版本 → 最新 → 内置兜底），无文档的内部组件不纳入
+* 数据源可切换（`auto` / `cli` / `builtin`）：初始化后台询问是否接入并按项目记忆；状态栏显示当前版本与数据源；CLI 有新版本时提醒更新，v2/vx 未安装时给出一次性安装建议
+* 工作区未受信任（受限模式）时自动降级为内置数据，不执行工作区内 CLI
+* 支持 CSS 变量补全与悬停（v2 与 X `theme-vars` 驼峰主题变量）
+* 新增 `Wot UI: 版本信息`、`Wot UI: Open Wot 状态`、`Wot UI: 切换数据源`、`Wot UI: 重置缓存与提示状态`、`Wot UI: 接入 Open Wot`、`Wot UI: 插入组件示例` 等命令，以及 `wot doctor` 诊断可视化
+
+
 ### [0.0.8](https://github.com/wot-ui/wot-ui-intellisense/compare/v0.0.7...v0.0.8) (2026-12-07)
 
 

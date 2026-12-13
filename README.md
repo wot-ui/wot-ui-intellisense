@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Wot UI IntelliSense</h1>
 
-<p align="center">🚀 一个为 Wot UI 组件库提供智能提示的 VS Code 插件，由 Wot UI 团队维护</p>
+<p align="center">🚀 一个为 Wot UI 组件库提供智能提示的 VS Code 插件 · 支持 Open Wot 数据源 · 由 Wot UI 团队维护</p>
 
 <p align="center">
   <a href="https://marketplace.visualstudio.com/items?itemName=wot-ui.wot-ui-intellisense">🏪 下载地址(vscode marketplace)</a>
@@ -24,6 +24,7 @@
 - 🧱 支持 monorepo：按当前文件所属子包解析 Wot UI 版本
 - 🌐 支持远程工作区（Remote-SSH / Codespaces / 虚拟工作区）
 - 📄 支持 Vue / HTML / uvue 文件，以及 ts/js 中的 Hook 提示
+- 🔌 可选接入 [Open Wot CLI](https://github.com/wot-ui/open-wot) 数据源：按项目版本对齐组件 / 示例 / CSS 变量，内置数据兜底，CLI 有新版本时提醒更新
 
 ## 📦 安装
 
@@ -159,6 +160,24 @@
 - **状态栏**：实时显示当前组件线与版本，并标注数据源（`· CLI` / `· 内置`）；未识别依赖时显示回退版本（v1 内置）。
 - **更新提醒**：已安装 CLI 且检测到新版本时，会提示更新（每天最多检查一次）。
 - **安装建议**：未安装 CLI 的 v2/vx 项目会提示安装 Open Wot，可点「不再提示」永久关闭（v1 项目不提示）。
+
+## 🎛️ 常用命令与入口
+
+所有命令都可在**命令面板**打开：按 `Ctrl+Shift+P`（macOS `Cmd+Shift+P`），输入 `Wot UI` 即可看到。
+
+| 命令 | 作用 |
+| --- | --- |
+| `Wot UI: 版本信息` | 查看版本快照：组件线、项目 wot-ui 版本、**文档数据来源（CLI / 内置，含 CLI 数据版本）**、内置版本与漂移告警（想确认“到底用没用上 CLI、版本对不对”看这里） |
+| `Wot UI: Open Wot 状态` | 查看 Open Wot 接入情况：CLI 是否安装及版本、MCP 是否配置、`wot-ui-v2` Skill 是否安装 |
+| `Wot UI: 切换数据源` | 在 `auto` / `cli` / `builtin` 之间切换数据来源 |
+| `Wot UI: 重置缓存与提示状态` | **清空组件缓存**，并重置数据源授权与“不再提示”记录后重新检测（用于重新触发接入授权或升级提示） |
+| `Wot UI: Open Wot 诊断（wot doctor）` | 运行 `wot doctor` 并可视化诊断结果 |
+| `Wot UI: 接入 Open Wot` | 一键接入：复制或在终端执行 `wot init` 命令 |
+| `Wot UI: 插入组件示例` | 在当前文件插入所选组件的示例代码 |
+| `Toggle Wot UI IntelliSense` | 临时开启 / 关闭补全 |
+| `Refresh Wot UI Components` | 刷新组件缓存（等同于点击状态栏） |
+
+**状态栏**：右下角显示 `✓ Wot UI V2 2.5.1 · CLI`（版本 + 数据源）；**点击状态栏即可刷新组件缓存**。
 
 ## 🛠️ 注意
 

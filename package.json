@@ -2,8 +2,19 @@
   "name": "wot-ui-intellisense",
   "displayName": "wot-ui intellisense",
   "publisher": "wot-ui",
-  "description": "一个为 Wot UI 组件库提供智能提示的 VS Code 插件，由 Wot UI 团队开发。",
-  "version": "0.0.8",
+  "description": "为 Wot UI（v1 / v2 / X·uni-app x）组件库提供组件、属性、事件、插槽与 Hook 智能补全和悬停文档的 VS Code 插件，支持 Open Wot CLI 数据源、版本自动对齐与更新提醒。",
+  "keywords": [
+    "wot-ui",
+    "wot",
+    "uni-app",
+    "uni-app x",
+    "vue",
+    "intellisense",
+    "autocomplete",
+    "snippets",
+    "智能提示"
+  ],
+  "version": "0.0.9",
   "engines": {
     "vscode": "^1.99.0"
   },
