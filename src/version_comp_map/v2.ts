@@ -27,6 +27,7 @@ export const COMPONENT_MAP: ComponentConfig[] = [
   { tag: "wd-checkbox", docSource: "checkbox" },
   { tag: "wd-checkbox-group", docSource: "checkbox" },
   { tag: "wd-col", docSource: "layout" },
+  { tag: "wd-layout", docSource: "layout" },
   { tag: "wd-cascader" },
   { tag: "wd-collapse", docSource: "collapse" },
   { tag: "wd-collapse-item", docSource: "collapse" },

@@ -538,12 +538,12 @@ export class HookMarkdownParser {
     let depthBrace = 0;
 
     for (const char of value) {
-      if (char === '(') depthParen++;
-      if (char === ')') depthParen--;
-      if (char === '<') depthAngle++;
-      if (char === '>') depthAngle--;
-      if (char === '{') depthBrace++;
-      if (char === '}') depthBrace--;
+      if (char === '(') {depthParen++;}
+      if (char === ')') {depthParen--;}
+      if (char === '<') {depthAngle++;}
+      if (char === '>') {depthAngle--;}
+      if (char === '{') {depthBrace++;}
+      if (char === '}') {depthBrace--;}
 
       if (char === separator && depthParen === 0 && depthAngle === 0 && depthBrace === 0) {
         parts.push(current.trim());

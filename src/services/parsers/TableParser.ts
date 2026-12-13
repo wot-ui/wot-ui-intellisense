@@ -35,7 +35,7 @@ export class TableParser {
     options?: SectionParseOptions
   ): ParsedTable | null {
     const tableData = this.extractTable(content, sectionTitle, componentName, options);
-    if (!tableData) return null;
+    if (!tableData) {return null;}
 
     const { headers, rows } = tableData;
     const type = this.detectTableType(sectionTitle, headers);
@@ -182,7 +182,7 @@ export class TableParser {
     options?: SectionParseOptions
   ): { headers: string[]; rows: string[][] } | null {
     const sectionIndex = this.findSectionIndex(content, sectionTitle, componentName, options);
-    if (sectionIndex === -1) return null;
+    if (sectionIndex === -1) {return null;}
 
     const sectionContent = content.substring(sectionIndex);
     // 跳过当前标题行，避免“## / ###”自身被当成下一个章节；再定位下一个 2~4 级标题。
@@ -219,7 +219,7 @@ export class TableParser {
       }
     }
 
-    if (tableData.length === 0) return null;
+    if (tableData.length === 0) {return null;}
 
     return {
       headers: tableData[0],
@@ -253,7 +253,7 @@ export class TableParser {
       }
     }
 
-    if (tableData.length === 0) return null;
+    if (tableData.length === 0) {return null;}
 
     return {
       headers: tableData[0],

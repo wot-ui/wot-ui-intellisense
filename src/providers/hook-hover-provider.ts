@@ -56,11 +56,11 @@ export class HookHoverProvider {
             const imports = match[1].split(',').map((item) => item.trim());
             const importPath = match[2];
 
-            if (!this.isWotUIPath(importPath)) continue;
+            if (!this.isWotUIPath(importPath)) {continue;}
 
             for (const item of imports) {
                 const hookMatch = item.match(/^(use\w+)(?:\s+as\s+(\w+))?$/);
-                if (!hookMatch) continue;
+                if (!hookMatch) {continue;}
 
                 const originalName = hookMatch[1];
                 const localName = hookMatch[2] || originalName;
@@ -73,7 +73,7 @@ export class HookHoverProvider {
             const varName = match[1];
             const hookName = match[2];
 
-            if (!this.importedHooks.has(hookName)) continue;
+            if (!this.importedHooks.has(hookName)) {continue;}
 
             this.hookVariableMap.set(varName, {
                 hookName: this.importedHooks.get(hookName)!,
@@ -86,7 +86,7 @@ export class HookHoverProvider {
             const members = match[1].split(',').map((item) => item.trim());
             const hookName = match[2];
 
-            if (!this.importedHooks.has(hookName)) continue;
+            if (!this.importedHooks.has(hookName)) {continue;}
 
             const originalHookName = this.importedHooks.get(hookName)!;
             const hookData = await this.getHookData(originalHookName);
@@ -149,21 +149,21 @@ export class HookHoverProvider {
 
     public detectDestructuredMember(document: vscode.TextDocument, position: vscode.Position): DestructuredMemberInfo | null {
         const wordRange = document.getWordRangeAtPosition(position);
-        if (!wordRange) return null;
+        if (!wordRange) {return null;}
         const memberName = document.getText(wordRange);
         return this.destructuredMap.get(memberName) || null;
     }
 
     public detectHookVariable(document: vscode.TextDocument, position: vscode.Position): HookVariableInfo | null {
         const wordRange = document.getWordRangeAtPosition(position);
-        if (!wordRange) return null;
+        if (!wordRange) {return null;}
         const varName = document.getText(wordRange);
         return this.hookVariableMap.get(varName) || null;
     }
 
     public detectHookImport(document: vscode.TextDocument, position: vscode.Position): { hookName: string } | null {
         const wordRange = document.getWordRangeAtPosition(position);
-        if (!wordRange) return null;
+        if (!wordRange) {return null;}
         const word = document.getText(wordRange);
         if (word.startsWith('use') && this.importedHooks.has(word)) {
             return { hookName: this.importedHooks.get(word)! };
@@ -175,7 +175,7 @@ export class HookHoverProvider {
         const hookData = await this.getHookData(hookName);
         const version = await this.currentVersion();
 
-        if (!hookData?.hookInfo) return null;
+        if (!hookData?.hookInfo) {return null;}
 
         const builder = new HoverBuilder(hookName, version, this.extensionUri);
         builder.addComponentTitle('组合式函数');
@@ -189,10 +189,10 @@ export class HookHoverProvider {
         const hookData = await this.getHookData(hookName);
         const version = await this.currentVersion();
 
-        if (!hookData?.hookInfo) return null;
+        if (!hookData?.hookInfo) {return null;}
 
         const method = hookData.hookInfo.methods.find((item) => item.name === methodName);
-        if (!method) return null;
+        if (!method) {return null;}
 
         const builder = new HoverBuilder(hookName, version, this.extensionUri);
         builder.addComponentTitle('组合式函数');
@@ -221,7 +221,7 @@ export class HookHoverProvider {
         const hookData = await this.getHookData(hookName);
         const version = await this.currentVersion();
 
-        if (!hookData?.hookInfo) return null;
+        if (!hookData?.hookInfo) {return null;}
 
         const builder = new HoverBuilder(hookName, version, this.extensionUri);
         builder.addComponentTitle('组合式函数');
@@ -272,11 +272,11 @@ export class HookHoverProvider {
         const version = await this.currentVersion();
 
         let hookData = this.cacheManager.getComponentData(version, hookName);
-        if (hookData) return hookData;
+        if (hookData) {return hookData;}
 
         const kebabName = this.toKebabName(hookName);
         hookData = this.cacheManager.getComponentData(version, kebabName);
-        if (hookData) return hookData;
+        if (hookData) {return hookData;}
 
         return null;
     }
@@ -299,7 +299,7 @@ export class HookHoverProvider {
 
         for (const schemaRef of schemaRefs) {
             const schema = hookData.hookInfo.parameterSchemas[schemaRef];
-            if (!schema) continue;
+            if (!schema) {continue;}
 
             builder.addText(`**参数字段**: \`${schema.name}\``);
             this.addSchemaFieldSummary(builder, schema);

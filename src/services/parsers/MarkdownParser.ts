@@ -102,7 +102,7 @@ export class MarkdownParser {
      */
     private parseProps(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['props'] {
   const table = TableParser.parseTable(content, 'Attributes', componentName, options);
-  if (!table || table.type !== 'props') return [];
+  if (!table || table.type !== 'props') {return [];}
 
   const result: ComponentData['props'] = [];
 
@@ -157,7 +157,7 @@ export class MarkdownParser {
      */
     private parseEvents(content: string, componentName?: string, options?: SectionParseOptions): ComponentData['events'] {
         const table = TableParser.parseTable(content, 'Events', componentName, options);
-        if (!table || table.type !== 'events') return [];
+        if (!table || table.type !== 'events') {return [];}
 
         const result: ComponentData['events'] = [];
 

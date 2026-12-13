@@ -21,7 +21,7 @@ export interface VersionAdapter {
 export class V1Adapter implements VersionAdapter {
   parseName(name: string): { cleanName: string; version?: string } {
     //添加空值保护
-    if (!name) return { cleanName: '', version: undefined };
+    if (!name) {return { cleanName: '', version: undefined };}
 
     // V1：名称就是名称，没有版本号
     return { cleanName: this.cleanCell(name), version: undefined };
@@ -34,7 +34,7 @@ export class V1Adapter implements VersionAdapter {
   
   parseDefault(defaultVal: string): string | undefined {
     // V1：默认值直接返回
-    if (!defaultVal || defaultVal === '-') return undefined;
+    if (!defaultVal || defaultVal === '-') {return undefined;}
     return this.cleanCell(defaultVal);
   }
   
@@ -50,7 +50,7 @@ export class V1Adapter implements VersionAdapter {
 export class V2Adapter implements VersionAdapter {
   parseName(name: string): { cleanName: string; version?: string } {
     //添加空值保护
-    if (!name) return { cleanName: '', version: undefined };
+    if (!name) {return { cleanName: '', version: undefined };}
 
     // V2：匹配 "size ^(1.3.8)" 格式
     const match = name.match(/^([\w-:]+)(?:\s*\^\s*\(\s*([\d.]+)\s*\))?/);
@@ -68,9 +68,9 @@ export class V2Adapter implements VersionAdapter {
   }
   
   parseDefault(defaultVal: string): string | undefined {
-    if (!defaultVal || defaultVal === '-') return undefined;
+    if (!defaultVal || defaultVal === '-') {return undefined;}
     // V2：'' 表示空字符串
-    if (defaultVal === "''") return '';
+    if (defaultVal === "''") {return '';}
     return this.cleanCell(defaultVal);
   }
   
@@ -79,7 +79,7 @@ export class V2Adapter implements VersionAdapter {
   }
   
   private extractEnumValues(desc: string): string[] {
-  if (!desc) return [];
+  if (!desc) {return [];}
   
   // 支持多种模式（注意：不能用“支持”把任意中文描述当枚举，下面会再过滤）
   const patterns = [

@@ -18,7 +18,9 @@ export class HoverBuilder {
   constructor(componentName: string, version: string, baseUri?: vscode.Uri) {
     this.markdown = new vscode.MarkdownString();
     this.markdown.isTrusted = true;
-    this.markdown.supportHtml = true;
+    // 不渲染原始 HTML：正文可能来自 CLI 文档，关闭 HTML 以降低注入风险。
+    // isTrusted 仍保留，用于内部「查看详情 / 插入示例」的 command: 链接。
+    this.markdown.supportHtml = false;
     this.markdown.supportThemeIcons = true;
     if (baseUri) {
       // 末尾补 / 视为目录，否则 MarkdownString 会按“文件”解析相对路径
@@ -117,7 +119,7 @@ export class HoverBuilder {
    */
   addItem(item: Record<string, any>, type: keyof typeof FieldDisplay): this {
     const config = FieldDisplay[type];
-    if (!config) return this;
+    if (!config) {return this;}
 
     // 添加标题
     if (item.name) {
@@ -133,10 +135,10 @@ export class HoverBuilder {
 
     for (const fieldName of sortedFields) {
       let value = item[fieldName];
-      if (!value || value === '-') continue;
+      if (!value || value === '-') {continue;}
 
       const fieldConfig = FieldConfig[fieldName];
-      if (!fieldConfig) continue;
+      if (!fieldConfig) {continue;}
 
       // 特殊处理可选值
       if (fieldName === 'values' && Array.isArray(value) && value.length > 0) {
@@ -191,6 +193,13 @@ export class HoverBuilder {
     this.markdown.appendMarkdown(
       `---\n\n[▸ 查看详情文档](${docCommand})　·　[↗ 在线文档](${docUrl})`
     );
+    return this;
+  }
+
+  /** 添加命令链接（如「插入示例」）。 */
+  addCommandLink(label: string, command: string, args?: unknown[]): this {
+    const query = args && args.length ? `?${encodeURIComponent(JSON.stringify(args))}` : '';
+    this.markdown.appendMarkdown(`\n\n[${label}](command:${command}${query})`);
     return this;
   }
 

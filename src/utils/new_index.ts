@@ -33,9 +33,9 @@ export function kebabToCamel(str: string): string {
         break;
       }
     }
-    if (openAngle !== -1) break;
+    if (openAngle !== -1) {break;}
   }
-  if (openAngle === -1) return null;
+  if (openAngle === -1) {return null;}
 
   let closeAngle = -1;
   // 向后找最近的 >
@@ -50,7 +50,7 @@ export function kebabToCamel(str: string): string {
     for (let i = startCol; i < txt.length; i++) {
       const ch = txt[i];
       if (quote) {
-        if (ch === quote) quote = null;
+        if (ch === quote) {quote = null;}
         continue;
       }
       if (ch === '"' || ch === "'") {
@@ -60,9 +60,9 @@ export function kebabToCamel(str: string): string {
         break;
       }
     }
-    if (closeAngle !== -1) break;
+    if (closeAngle !== -1) {break;}
   }
-  if (closeAngle === -1) return null; // 没找到闭合
+  if (closeAngle === -1) {return null;} // 没找到闭合
 
   /* ---------- 2. 取出完整标签文本 ---------- */
   const tagRange = new vscode.Range(
@@ -73,7 +73,7 @@ export function kebabToCamel(str: string): string {
 
   /* ---------- 3. 以下是你原来的逻辑 ---------- */
   const tagNameMatch = tagContent.match(/^<([a-zA-Z0-9-]+)/);
-  if (!tagNameMatch) return null;
+  if (!tagNameMatch) {return null;}
   const tagName = tagNameMatch[1];
 
   const cursorOffset = document.offsetAt(position) - openAngle; // 光标在 tagContent 里的偏移

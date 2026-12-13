@@ -2,11 +2,29 @@ import * as vscode from 'vscode';
 import { ComponentCacheManager } from '../services/cache/cache-manager';
 import { ExtensionState } from '../services/state';
 import { camelToKebab } from '../utils/new_index';
+import { closestMatch } from '../utils/did-you-mean';
+import { resolveDocumentFamily } from '../utils/resolve-doc-version';
 
 const DIAG_SOURCE = 'Wot UI IntelliSense';
 const CONFIG_SECTION = 'wot-ui-intellisense';
 const DEBOUNCE_MS = 300;
 const COMPONENT_LANGUAGES = new Set(['vue', 'html', 'uvue']);
+
+const GLOBAL_ATTRIBUTES = new Set([
+  'class', 'style', 'id', 'key', 'ref', 'slot', 'is', 'part', 'role', 'tabindex',
+  'title', 'lang', 'dir', 'hidden', 'draggable', 'contenteditable',
+  // uni-app / 小程序常用全局属性，避免被误报为未知属性
+  'hover-class', 'hover-start-time', 'hover-stay-time', 'hover-stop-propagation',
+  'hover-image-scale', 'hover-scale', 'show-menu-by-longpress',
+]);
+
+function isGlobalAttribute(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (GLOBAL_ATTRIBUTES.has(lower)) {
+    return true;
+  }
+  return lower.startsWith('data-') || lower.startsWith('aria-');
+}
 
 /**
  * 属性值诊断：校验 wd-* 组件标签上「静态字面量」属性值是否在文档声明的可选值范围内。
@@ -40,6 +58,8 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (
           event.affectsConfiguration(`${CONFIG_SECTION}.diagnostics.enable`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.diagnostics.unknownAttributes`) ||
+          event.affectsConfiguration(`${CONFIG_SECTION}.diagnostics.unknownComponents`) ||
           event.affectsConfiguration(`${CONFIG_SECTION}.enable`)
         ) {
           this.validateAllOpen();
@@ -67,8 +87,12 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
     if (!this.isDiagnosticsEnabled()) {
       return [];
     }
-    const version = state.getActiveVersion();
+    const version = resolveDocumentFamily(document);
     if (!version) {
+      return [];
+    }
+    // 该组件线缓存尚未就绪（monorepo 下非当前文件常见）：跳过，避免误判为「未知组件」。
+    if (this.cacheManager.getCachedComponents(version).length === 0) {
       return [];
     }
 
@@ -84,9 +108,33 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
       }
       const componentName = tagName.replace(/^wd-/, '');
       const componentData = this.cacheManager.getComponentData(version, componentName);
-      if (!componentData?.props?.length) {
+
+      if (!componentData) {
+        if (this.isUnknownComponentsEnabled()) {
+          const start = document.positionAt(tagMatch.index + 1);
+          const end = document.positionAt(tagMatch.index + 1 + tagName.length);
+          const diagnostic = new vscode.Diagnostic(
+            new vscode.Range(start, end),
+            `未知组件 "${tagName}"（当前 ${version} 数据中不存在）`,
+            vscode.DiagnosticSeverity.Warning
+          );
+          diagnostic.source = DIAG_SOURCE;
+          diagnostics.push(diagnostic);
+        }
         continue;
       }
+
+      const props = componentData.props ?? [];
+      const knownNames = new Set<string>();
+      for (const item of props) {
+        knownNames.add(item.name);
+        knownNames.add(camelToKebab(item.name));
+      }
+      for (const external of componentData.externalClasses ?? []) {
+        knownNames.add(external.name);
+        knownNames.add(camelToKebab(external.name));
+      }
+      const suggestionPool = [...knownNames];
 
       const attrText = tagMatch[2];
       const attrBaseOffset = tagMatch.index + 1 + tagName.length;
@@ -96,18 +144,37 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
       while ((attrMatch = attrRe.exec(attrText)) !== null) {
         const rawName = attrMatch[1];
         // 跳过事件与动态绑定，只校验普通属性
-        if (rawName.startsWith('@') || rawName.startsWith(':')) {
+        if (rawName.startsWith('@') || rawName.startsWith(':') || rawName.startsWith('v-')) {
           continue;
         }
         const value = attrMatch[3] ?? attrMatch[4];
-        if (value === undefined) {
+
+        const prop = props.find(
+          (item) => item.name === rawName || camelToKebab(item.name) === rawName
+        );
+
+        if (!prop) {
+          const isKnown = knownNames.has(rawName);
+          if (!isKnown && !isGlobalAttribute(rawName) && this.isUnknownAttributesEnabled()) {
+            const suggestion = closestMatch(rawName, suggestionPool, 2);
+            const nameRange = this.computeAttributeNameRange(document, attrMatch, attrBaseOffset, rawName);
+            if (nameRange) {
+              const message = suggestion
+                ? `未知属性 "${rawName}"，是否想用 "${suggestion}"？`
+                : `未知属性 "${rawName}"（${tagName} 无此属性）`;
+              const diagnostic = new vscode.Diagnostic(
+                nameRange,
+                message,
+                vscode.DiagnosticSeverity.Warning
+              );
+              diagnostic.source = DIAG_SOURCE;
+              diagnostics.push(diagnostic);
+            }
+          }
           continue;
         }
 
-        const prop = componentData.props.find(
-          (item) => item.name === rawName || camelToKebab(item.name) === rawName
-        );
-        if (!prop) {
+        if (value === undefined) {
           continue;
         }
 
@@ -188,9 +255,32 @@ export class WotUIDiagnosticProvider implements vscode.Disposable {
     return new vscode.Range(start, end);
   }
 
+  /** 计算属性名在文档中的精确范围（用于未知属性诊断）。 */
+  private computeAttributeNameRange(
+    document: vscode.TextDocument,
+    attrMatch: RegExpExecArray,
+    attrBaseOffset: number,
+    rawName: string
+  ): vscode.Range | null {
+    const startOffset = attrBaseOffset + attrMatch.index;
+    const start = document.positionAt(startOffset);
+    const end = document.positionAt(startOffset + rawName.length);
+    return new vscode.Range(start, end);
+  }
+
   private isDiagnosticsEnabled(): boolean {
     const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
     return config.get<boolean>('diagnostics.enable', true) ?? true;
+  }
+
+  private isUnknownAttributesEnabled(): boolean {
+    const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+    return config.get<boolean>('diagnostics.unknownAttributes', true) ?? true;
+  }
+
+  private isUnknownComponentsEnabled(): boolean {
+    const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+    return config.get<boolean>('diagnostics.unknownComponents', true) ?? true;
   }
 
   /** 执行校验并写入诊断集合。 */

@@ -12,7 +12,7 @@ export interface ComponentConfig {
 
 // 文档基础URL配置（uni-app x）
 export const DOC_BASE_URL = 'https://wot-ui.cn/x/component/';
-export const packageVersion = '2.4.0';
+export const packageVersion = '2.5.1';
 
 // uni-app x 组件映射表 - 对应 @wot-ui/x（uni_modules/wot-ui-x）
 export const COMPONENT_MAP: ComponentConfig[] = [

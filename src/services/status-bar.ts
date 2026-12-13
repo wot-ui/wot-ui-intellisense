@@ -28,18 +28,25 @@ export class WotUIStatusBar {
     this.item.show();
   }
 
-  setReady(version: string, packageVersion?: string): void {
+  setReady(
+    version: string,
+    packageVersion?: string,
+    source?: 'cli' | 'builtin',
+    sourceDetail?: string
+  ): void {
     const versionText = displayVersion(version);
     const suffix = packageVersion && packageVersion !== 'latest' ? ` ${packageVersion}` : '';
-    this.item.text = `$(check) Wot UI ${versionText}${suffix}`;
-    this.item.tooltip = `Wot UI IntelliSense 就绪（${versionText}${suffix}），点击刷新组件缓存`;
+    const sourceTag = source ? ` · ${source === 'cli' ? 'CLI' : '内置'}` : '';
+    this.item.text = `$(check) Wot UI ${versionText}${suffix}${sourceTag}`;
+    const detail = sourceDetail ? `\n数据：${sourceDetail}` : '';
+    this.item.tooltip = `Wot UI IntelliSense 就绪（${versionText}${suffix}${sourceTag}）${detail}\n点击刷新组件缓存`;
     this.item.show();
   }
 
   setFallback(version: string): void {
     const versionText = displayVersion(version);
-    this.item.text = `$(warning) Wot UI ${versionText}(未识别依赖)`;
-    this.item.tooltip = `未在当前工作区识别到 Wot UI 依赖，暂用 ${versionText} 文档；打开正确项目或点击重试`;
+    this.item.text = `$(warning) Wot UI ${versionText} · 内置（未识别依赖）`;
+    this.item.tooltip = `未在当前工作区识别到 Wot UI 依赖，暂用 ${versionText} 内置文档；打开正确项目或点击重试`;
     this.item.show();
   }
 

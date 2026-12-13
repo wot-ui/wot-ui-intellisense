@@ -147,11 +147,25 @@
 ### 8. 组件方法
 - 悬停展示组件实例方法（如 `wd-bar-code` 的 `exportImage`）
 
+## 🔌 数据来源（Open Wot 联动）
+
+插件默认携带内置文档即可开箱使用；若本机安装了 [Open Wot CLI](https://github.com/wot-ui/open-wot)（`@wot-ui/cli`），可改用其数据（优先取与项目 wot-ui 版本对应的文档、示例、CSS 变量；该版本无数据时用 CLI 最新版本，仍不可用则回退内置最新文档）。
+
+- **启动策略**：先用内置数据就绪（不阻塞），随后在后台检测 CLI；检测到会在项目内询问一次是否启用，选择结果按项目记忆。
+- **优先级**：已启用的 CLI 数据（对应版本优先，否则最新）→ 内置数据。
+- **受限模式**：工作区未受信任（受限模式）时自动禁用 CLI、仅用内置数据，避免执行工作区内可能被篡改的 `wot` 可执行文件。
+- **可随时切换**：命令面板执行 `Wot UI: 切换数据源`，或在设置中调整 `wot-ui-intellisense.dataSource.mode`（`auto` / `cli` / `builtin`）。
+- **可随时重置**：命令面板执行 `Wot UI: 重置缓存与提示状态`，会清空数据源授权/“已提醒”记录与组件缓存，并重新检测（可用来重新触发授权或升级提示）。
+- **状态栏**：实时显示当前组件线与版本，并标注数据源（`· CLI` / `· 内置`）；未识别依赖时显示回退版本（v1 内置）。
+- **更新提醒**：已安装 CLI 且检测到新版本时，会提示更新（每天最多检查一次）。
+- **安装建议**：未安装 CLI 的 v2/vx 项目会提示安装 Open Wot，可点「不再提示」永久关闭（v1 项目不提示）。
+
 ## 🛠️ 注意
 
 - 该插件仅支持 Wot UI 组件库的智能提示，不支持其他组件库。
 - 该插件支持 Vue / HTML / uvue 文件，以及 `.ts` / `.js` 文件中的组合式函数提示。
 - 该插件兼容 Wot UI 组件库的 v1、v2 和 X（uni-app x）版本。
+- v1（wot-design-uni）已稳定、基本不再维护，插件对其恒用内置文档。
 - 该插件支持 monorepo 与远程工作区。
 - 若该插件无法正常检测出组件库版本，建议先关闭项目，再重新打开，插件会自动检测并匹配对应版本。
 
@@ -163,6 +177,11 @@
 | --- | --- | --- | --- |
 | `wot-ui-intellisense.enable` | boolean | `true` | 启用 Wot UI 组件补全与悬停提示 |
 | `wot-ui-intellisense.diagnostics.enable` | boolean | `true` | 校验 `wd-*` 组件属性值是否在文档可选值范围内（仅静态字面量） |
+| `wot-ui-intellisense.diagnostics.unknownAttributes` | boolean | `true` | 对 `wd-*` 组件上未知的属性给出提示并给出拼写纠错建议 |
+| `wot-ui-intellisense.diagnostics.unknownComponents` | boolean | `true` | 对数据中不存在的 `wd-*` 组件标签给出未知组件提示 |
+| `wot-ui-intellisense.dataSource.mode` | string | `auto` | 组件数据来源：`auto`（自动，推荐）/ `cli`（Open Wot CLI）/ `builtin`（仅内置） |
+| `wot-ui-intellisense.updateCheck.enable` | boolean | `true` | 检测到已安装 Open Wot CLI 时检查新版本并提示更新 |
+| `wot-ui-intellisense.suggestCliInstall.enable` | boolean | `true` | 未安装 CLI 时在 v2/vx 项目中提示安装建议（可「不再提示」关闭） |
 
 ## 📝 更新日志
 
