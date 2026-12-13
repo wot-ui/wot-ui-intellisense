@@ -9,7 +9,7 @@ import { COMPONENT_MAP as VX_COMPONENT_MAP, packageVersion as vxPackageVersion }
 
 /** 一次缓存初始化解析到的数据来源信息，供上层（状态栏 / 版本信息）展示。 */
 export interface InitializeResult {
-  source: 'builtin' | 'openwot' | 'cli';
+  source: 'builtin' | 'cli';
   dataVersion: string;
   builtinVersion: string;
 }

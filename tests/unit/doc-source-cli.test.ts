@@ -3,9 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { installVscodeStub } from '../helpers/vscode-stub';
 
-const vscode = installVscodeStub();
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { createDocSource } = require('../../src/services/data/doc-source');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -25,27 +23,11 @@ function makeExtension(version: 'v1' | 'v2' | 'vx', docs: Record<string, string>
   return extensionPath;
 }
 
-function makeProjectWithData(files: Record<string, unknown>, versions: unknown): string {
-  const project = tmp('wot-proj-');
-  const dataDir = path.join(project, 'node_modules', '@wot-ui', 'cli', 'data');
-  fs.mkdirSync(dataDir, { recursive: true });
-  fs.writeFileSync(path.join(dataDir, 'versions.json'), JSON.stringify(versions));
-  for (const [name, data] of Object.entries(files)) {
-    fs.writeFileSync(path.join(dataDir, name), JSON.stringify(data));
-  }
-  return project;
-}
-
-function setWorkspace(folder: string | null): void {
-  vscode.workspace.workspaceFolders = folder ? [{ uri: { fsPath: folder } }] : [];
-}
-
 test('外部 CLI 数据源优先：doc / cssVars / demos，缺组件回退内置', () => {
   const extensionPath = makeExtension('v2', {
     button: '# BUILTIN Button',
     'use-message': '# BUILTIN UseMessage',
   });
-  setWorkspace(tmp('wot-empty-cli-'));
 
   const dataset = buildCliDataset(
     [
@@ -88,19 +70,19 @@ test('外部 CLI 数据源优先：doc / cssVars / demos，缺组件回退内置
   assert.equal(source.getExtras({ tag: 'use-message', docSource: 'use-message' }), null);
 });
 
-test('preferBuiltinOnly：即使磁盘有 open-wot 数据也只用内置', () => {
+test('preferBuiltinOnly：即使传入 CLI 数据集也强制内置', () => {
   const extensionPath = makeExtension('v2', { button: '# BUILTIN Button' });
-  const project = makeProjectWithData(
-    { 'v2.json': { version: '2.5.1', components: [{ tag: 'wd-button', doc: '# OPENWOT Button' }] } },
-    { v2: { '2.5': '2.5.1' } }
+  const dataset = buildCliDataset(
+    [{ tag: 'wd-button', doc: '# CLI Button' }],
+    { version: '2.5.1', cliVersion: '1.3.1', library: 'ui' }
   );
-  setWorkspace(project);
 
   const source = createDocSource({
     extensionPath,
     version: 'v2',
     builtinPackageVersion: '2.5.1',
     projectVersion: '2.5.1',
+    externalDataset: dataset,
     preferBuiltinOnly: true,
   });
 
